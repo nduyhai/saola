@@ -1,0 +1,10 @@
+version: 1
+artifacts:
+  - name: skill-go
+    type: skill
+    repo: saola-ai/skill-go
+    version: v2.1.0
+  - name: skill-broken
+    type: skill
+    repo: saola-ai/skill-broken
+    version: v1.0.0

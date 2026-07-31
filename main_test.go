@@ -1,9 +1,19 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nduyhai/saola/internal/install"
 )
 
 func TestRunManifestValidateValidManifest(t *testing.T) {
@@ -63,5 +73,184 @@ func TestRunNoArgs(t *testing.T) {
 
 	if code != 2 {
 		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+// fakeFetcher serves canned tar.gz bodies (or errors) keyed by
+// "owner/repo@ref", so CLI tests never touch the network.
+type fakeFetcher struct {
+	bodies map[string][]byte
+	errs   map[string]error
+}
+
+func (f *fakeFetcher) Fetch(_ context.Context, owner, repo, ref string) (io.ReadCloser, error) {
+	key := owner + "/" + repo + "@" + ref
+	if err, ok := f.errs[key]; ok {
+		return nil, err
+	}
+	body, ok := f.bodies[key]
+	if !ok {
+		return nil, fmt.Errorf("fakeFetcher: no body configured for %s", key)
+	}
+	return io.NopCloser(bytes.NewReader(body)), nil
+}
+
+func buildTarGz(t *testing.T, topDir string, files map[string]string) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+
+	if err := tw.WriteHeader(&tar.Header{Name: topDir + "/", Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
+		t.Fatalf("WriteHeader(topDir): %v", err)
+	}
+	for name, body := range files {
+		hdr := &tar.Header{Name: topDir + "/" + name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body))}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("WriteHeader(%q): %v", name, err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatalf("Write(%q): %v", name, err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar Close: %v", err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip Close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// withFetcher overrides newFetcher/installBaseDir for the duration of a
+// test and restores them afterward.
+func withFetcher(t *testing.T, f install.Fetcher, baseDir string) {
+	t.Helper()
+	origFetcher, origBaseDir := newFetcher, installBaseDir
+	newFetcher = func() install.Fetcher { return f }
+	installBaseDir = baseDir
+	t.Cleanup(func() {
+		newFetcher = origFetcher
+		installBaseDir = origBaseDir
+	})
+}
+
+func TestRunInstallSuccess(t *testing.T) {
+	fetcher := &fakeFetcher{bodies: map[string][]byte{
+		"saola-ai/skill-go@v2.1.0": buildTarGz(t, "skill-go-2.1.0", map[string]string{"SKILL.md": "hello"}),
+	}}
+	withFetcher(t, fetcher, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "internal/install/testdata/install.yaml"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "skill-go") {
+		t.Errorf("stdout = %q, want it to mention skill-go", stdout.String())
+	}
+}
+
+func TestRunInstallPartialFailure(t *testing.T) {
+	fetcher := &fakeFetcher{
+		bodies: map[string][]byte{
+			"saola-ai/skill-go@v2.1.0": buildTarGz(t, "skill-go-2.1.0", map[string]string{"SKILL.md": "hello"}),
+		},
+		errs: map[string]error{
+			"saola-ai/skill-broken@v1.0.0": errors.New("tag not found"),
+		},
+	}
+	withFetcher(t, fetcher, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "internal/install/testdata/install_two.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1; stdout = %s stderr = %s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "skill-broken") {
+		t.Errorf("stderr = %q, want it to mention skill-broken", stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "skill-go") {
+		t.Errorf("stdout = %q, want it to still report skill-go", stdout.String())
+	}
+}
+
+func TestRunInstallInvalidManifest(t *testing.T) {
+	fetcher := &fakeFetcher{}
+	withFetcher(t, fetcher, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "internal/manifest/testdata/invalid.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunInstallMissingFile(t *testing.T) {
+	fetcher := &fakeFetcher{}
+	withFetcher(t, fetcher, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "does/not/exist.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunInstallDefaultsToSaolaYaml(t *testing.T) {
+	fetcher := &fakeFetcher{}
+	withFetcher(t, fetcher, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install"}, &stdout, &stderr)
+
+	// No ./saola.yaml exists in the test working directory, so this should
+	// hit the file-not-found path (exit 1), proving the default kicked in
+	// instead of a usage error (exit 2).
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunUpdateInstallsAndPrunes(t *testing.T) {
+	baseDir := t.TempDir()
+	staleDir := filepath.Join(baseDir, "skills", "skill-dead")
+	if err := os.MkdirAll(staleDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	fetcher := &fakeFetcher{bodies: map[string][]byte{
+		"saola-ai/skill-go@v2.1.0": buildTarGz(t, "skill-go-2.1.0", map[string]string{"SKILL.md": "hello"}),
+	}}
+	withFetcher(t, fetcher, baseDir)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"update", "internal/install/testdata/install.yaml"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr = %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(baseDir, "skills", "skill-go")); err != nil {
+		t.Errorf("skill-go should be installed: %v", err)
+	}
+	if _, err := os.Stat(staleDir); !os.IsNotExist(err) {
+		t.Errorf("skill-dead should have been pruned, stat err = %v", err)
+	}
+}
+
+func TestRunUpdateInvalidManifest(t *testing.T) {
+	fetcher := &fakeFetcher{}
+	withFetcher(t, fetcher, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"update", "internal/manifest/testdata/invalid.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
 	}
 }
