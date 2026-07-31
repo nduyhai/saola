@@ -151,9 +151,62 @@ func TestTargetDirPluralization(t *testing.T) {
 	}
 	for _, tt := range tests {
 		a := manifest.Artifact{Name: "name", Type: tt.typ}
-		if got := TargetDir("base", a); got != tt.want {
+		got, err := TargetDir("base", a)
+		if err != nil {
+			t.Fatalf("TargetDir(%q) error = %v, want nil", tt.typ, err)
+		}
+		if got != tt.want {
 			t.Errorf("TargetDir(%q) = %q, want %q", tt.typ, got, tt.want)
 		}
+	}
+}
+
+func TestTargetDirRejectsPathTraversal(t *testing.T) {
+	tests := []string{"..", "../evil", "../../etc", "a/../../b"}
+	for _, name := range tests {
+		t.Run(name, func(t *testing.T) {
+			a := manifest.Artifact{Name: name, Type: "skill"}
+			if _, err := TargetDir("base", a); err == nil {
+				t.Errorf("TargetDir() error = nil, want error for artifact name %q", name)
+			}
+		})
+	}
+}
+
+// TestInstallRejectsPathTraversalArtifactName reproduces the path-traversal
+// vulnerability found in code review: an artifact whose Name escapes
+// baseDir must never cause Install to touch anything outside it, even if
+// Manifest.Validate() were somehow bypassed by a caller constructing a
+// Manifest directly.
+func TestInstallRejectsPathTraversalArtifactName(t *testing.T) {
+	root := t.TempDir()
+	baseDir := filepath.Join(root, "sandbox")
+	victimPath := filepath.Join(root, "victim.txt")
+	if err := os.WriteFile(victimPath, []byte("keep me"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	m := &manifest.Manifest{
+		Version: 2,
+		Artifacts: []manifest.Artifact{
+			{Name: "../victim.txt", Type: "skill", Package: "github.com/x/y", Version: "v1.0.0"},
+		},
+	}
+	fetcher := &fakeFetcher{bodies: map[string][]byte{
+		"x/y@v1.0.0": buildTarGz(t, "y-1.0.0", map[string]string{"SKILL.md": "hi"}),
+	}}
+
+	results := Install(context.Background(), m, Options{Fetcher: fetcher, BaseDir: baseDir})
+	if err := results.Err(); err == nil {
+		t.Fatal("Install() error = nil, want error for a path-traversal artifact name")
+	}
+
+	got, err := os.ReadFile(victimPath)
+	if err != nil {
+		t.Fatalf("victim file outside baseDir was removed or is unreadable: %v", err)
+	}
+	if string(got) != "keep me" {
+		t.Errorf("victim file content = %q, want unchanged %q", got, "keep me")
 	}
 }
 

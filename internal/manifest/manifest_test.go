@@ -135,6 +135,42 @@ func TestValidateMissingPackage(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsUnsafeArtifactName(t *testing.T) {
+	tests := []struct {
+		name     string
+		artifact string // the Artifact.Name under test
+		wantErr  bool
+	}{
+		{"simple name", "skill-go", false},
+		{"single char", "a", false},
+		{"dots and underscores", "name.with_parts-123", false},
+		{"parent dir traversal", "..", true},
+		{"current dir", ".", true},
+		{"traversal with suffix", "../evil", true},
+		{"forward slash", "a/b", true},
+		{"backslash", `a\b`, true},
+		{"leading dot", ".hidden", true},
+		{"leading dash", "-flag-like", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &Manifest{
+				Version: 2,
+				Artifacts: []Artifact{
+					{Name: tt.artifact, Type: "skill", Package: "github.com/saola-ai/skill-go", Version: "v1.0.0"},
+				},
+			}
+			err := m.Validate()
+			if tt.wantErr && err == nil {
+				t.Fatalf("Validate() error = nil, want error for artifact name %q", tt.artifact)
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("Validate() error = %v, want nil for artifact name %q", err, tt.artifact)
+			}
+		})
+	}
+}
+
 func TestValidatePackageWrongShape(t *testing.T) {
 	tests := []struct {
 		name    string
