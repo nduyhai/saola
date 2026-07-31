@@ -15,6 +15,11 @@ import (
 // rootRequirer names the origin of a root Coordinates, for error messages.
 const rootRequirer = "the project"
 
+// Version identifies which resolver algorithm version produced a given
+// resolution. Consumers (e.g. a lock file) record this so a future change
+// to resolution semantics is explicit rather than silent.
+const Version = "1"
+
 // ResolvedArtifact is one node in a resolved dependency graph.
 type ResolvedArtifact struct {
 	Coordinates provider.Coordinates
