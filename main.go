@@ -7,13 +7,16 @@ import (
 	"os"
 
 	"github.com/nduyhai/saola/internal/github"
+	"github.com/nduyhai/saola/internal/graph"
 	"github.com/nduyhai/saola/internal/install"
 	"github.com/nduyhai/saola/internal/manifest"
 )
 
 const usage = "usage: saola manifest validate <path>\n" +
 	"       saola install [path-to-saola.yaml]\n" +
-	"       saola update [path-to-saola.yaml]"
+	"       saola update [path-to-saola.yaml]\n" +
+	"       saola graph [--format text|json] [path-to-saola.yaml]\n" +
+	"       saola why <package> [path-to-saola.yaml]"
 
 // newFetcher constructs the install.Fetcher used by install/update. Tests
 // override this to inject a fake fetcher instead of making real HTTP calls.
@@ -41,6 +44,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runInstall(args[1:], stdout, stderr)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr)
+	case "graph":
+		return runGraph(args[1:], stdout, stderr)
+	case "why":
+		return runWhy(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s\n", args[0], usage)
 		return 2
@@ -149,4 +156,93 @@ func printInstallResults(stdout io.Writer, results install.Results) {
 		}
 		fmt.Fprintf(stdout, "  - %s ok\n", r.Name)
 	}
+}
+
+// runGraph implements `saola graph [--format text|json] [path]`. It only
+// reads and validates the manifest — it never fetches or installs
+// artifacts. --format may appear anywhere among args.
+func runGraph(args []string, stdout, stderr io.Writer) int {
+	format, rest, err := extractFormatFlag(args)
+	if err != nil {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+
+	m, err := loadManifest(manifestPath(rest))
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	g, err := graph.Build(m)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	switch format {
+	case "text":
+		fmt.Fprint(stdout, graph.FormatText(g))
+	case "json":
+		data, err := graph.MarshalJSON(g)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, string(data))
+	default:
+		fmt.Fprintf(stderr, "unknown format %q (want \"text\" or \"json\")\n", format)
+		return 2
+	}
+	return 0
+}
+
+// extractFormatFlag scans args for "--format <value>" and returns the
+// format (defaulting to "text") plus the remaining positional args. An
+// error is returned only if "--format" appears with no following value.
+func extractFormatFlag(args []string) (format string, rest []string, err error) {
+	format = "text"
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--format" {
+			rest = append(rest, args[i])
+			continue
+		}
+		if i+1 >= len(args) {
+			return "", nil, fmt.Errorf("--format requires a value")
+		}
+		format = args[i+1]
+		i++
+	}
+	return format, rest, nil
+}
+
+// runWhy implements `saola why <package> [path]`. It only reads and
+// validates the manifest — it never fetches or installs artifacts.
+func runWhy(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	pkg := args[0]
+
+	m, err := loadManifest(manifestPath(args[1:]))
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	g, err := graph.Build(m)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	result, err := g.Why(pkg)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	fmt.Fprint(stdout, graph.FormatWhy(result))
+	return 0
 }
