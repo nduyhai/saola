@@ -1,0 +1,288 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nduyhai/saola/internal/provider"
+)
+
+func TestProviderImplementsArtifactProvider(t *testing.T) {
+	var _ provider.ArtifactProvider = (*Provider)(nil)
+}
+
+func TestProviderResolveVersionSuccess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/saola-ai/skill-go/commits/v2.1.0" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(commitResponse{SHA: "abc123commitsha"})
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL}
+	resolved, err := p.ResolveVersion(context.Background(), provider.Coordinates{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err != nil {
+		t.Fatalf("ResolveVersion() error = %v, want nil", err)
+	}
+	if resolved.Digest != "abc123commitsha" {
+		t.Errorf("Digest = %q, want %q", resolved.Digest, "abc123commitsha")
+	}
+	if resolved.Package != "github.com/saola-ai/skill-go" || resolved.Version != "v2.1.0" {
+		t.Errorf("resolved = %+v, unexpected Package/Version", resolved)
+	}
+}
+
+func TestProviderResolveVersionNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL}
+	_, err := p.ResolveVersion(context.Background(), provider.Coordinates{Package: "github.com/saola-ai/skill-go", Version: "v9.9.9"})
+	if err == nil {
+		t.Fatal("ResolveVersion() error = nil, want error for 404")
+	}
+	var rateLimitErr *RateLimitError
+	if errors.As(err, &rateLimitErr) {
+		t.Errorf("error = %v, want a plain not-found error, not RateLimitError", err)
+	}
+}
+
+func TestProviderResolveVersionRateLimited(t *testing.T) {
+	resetAt := time.Now().Add(30 * time.Minute).Truncate(time.Second)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(resetAt.Unix(), 10))
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL}
+	_, err := p.ResolveVersion(context.Background(), provider.Coordinates{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err == nil {
+		t.Fatal("ResolveVersion() error = nil, want RateLimitError")
+	}
+	var rateLimitErr *RateLimitError
+	if !errors.As(err, &rateLimitErr) {
+		t.Fatalf("error = %v (%T), want *RateLimitError", err, err)
+	}
+	if !rateLimitErr.ResetAt.Equal(resetAt) {
+		t.Errorf("ResetAt = %v, want %v", rateLimitErr.ResetAt, resetAt)
+	}
+}
+
+func TestProviderFetchManifestSuccess(t *testing.T) {
+	body := "name: skill-go\ntype: skill\nversion: v2.1.0\ndependencies:\n  - package: github.com/saola-ai/policy-security\n    version: v1.0.0\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/contents/saola-artifact.yaml") {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL}
+	m, err := p.FetchManifest(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0", Digest: "abc123"})
+	if err != nil {
+		t.Fatalf("FetchManifest() error = %v, want nil", err)
+	}
+	if m.Name != "skill-go" || m.Type != "skill" || m.Version != "v2.1.0" {
+		t.Errorf("manifest = %+v, want Name=skill-go Type=skill Version=v2.1.0", m)
+	}
+	if len(m.Dependencies) != 1 || m.Dependencies[0].Package != "github.com/saola-ai/policy-security" {
+		t.Errorf("Dependencies = %+v, want one dependency on policy-security", m.Dependencies)
+	}
+}
+
+func TestProviderFetchManifestMissingFileReturnsDefault(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL}
+	m, err := p.FetchManifest(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0", Digest: "abc123"})
+	if err != nil {
+		t.Fatalf("FetchManifest() error = %v, want nil for a missing manifest file", err)
+	}
+	if m.Version != "v2.1.0" {
+		t.Errorf("m.Version = %q, want v2.1.0", m.Version)
+	}
+	if len(m.Dependencies) != 0 {
+		t.Errorf("m.Dependencies = %+v, want empty", m.Dependencies)
+	}
+}
+
+func TestProviderDownloadBundlePrefersMatchingReleaseAsset(t *testing.T) {
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(releaseResponse{Assets: []releaseAsset{
+			{Name: "checksums.txt", BrowserDownloadURL: "http://unused/checksums.txt"},
+			{Name: "skill-go-v2.1.0.tar.gz", BrowserDownloadURL: srv.URL + "/assets/skill-go.tar.gz"},
+		}})
+	})
+	mux.HandleFunc("GET /assets/skill-go.tar.gz", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("asset bytes"))
+	})
+
+	p := &Provider{APIBaseURL: srv.URL, CodeloadBaseURL: srv.URL}
+	rc, err := p.DownloadBundle(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err != nil {
+		t.Fatalf("DownloadBundle() error = %v, want nil", err)
+	}
+	defer rc.Close()
+
+	got, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("ReadAll() error = %v", err)
+	}
+	if string(got) != "asset bytes" {
+		t.Errorf("bundle = %q, want %q", got, "asset bytes")
+	}
+}
+
+func TestProviderDownloadBundleFallsBackWhenReleaseHasNoMatchingAsset(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(releaseResponse{Assets: []releaseAsset{
+			{Name: "checksums.txt", BrowserDownloadURL: "http://unused/checksums.txt"},
+		}})
+	})
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("codeload bytes"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL, CodeloadBaseURL: srv.URL}
+	rc, err := p.DownloadBundle(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err != nil {
+		t.Fatalf("DownloadBundle() error = %v, want nil", err)
+	}
+	defer rc.Close()
+
+	got, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("ReadAll() error = %v", err)
+	}
+	if string(got) != "codeload bytes" {
+		t.Errorf("bundle = %q, want %q", got, "codeload bytes")
+	}
+}
+
+func TestProviderDownloadBundleFallsBackWhenNoRelease(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("codeload bytes"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL, CodeloadBaseURL: srv.URL}
+	rc, err := p.DownloadBundle(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err != nil {
+		t.Fatalf("DownloadBundle() error = %v, want nil", err)
+	}
+	defer rc.Close()
+
+	got, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("ReadAll() error = %v", err)
+	}
+	if string(got) != "codeload bytes" {
+		t.Errorf("bundle = %q, want %q", got, "codeload bytes")
+	}
+}
+
+func TestProviderProvenanceMirrorsSourceResolution(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("codeload bytes"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL, CodeloadBaseURL: srv.URL}
+	resolved := provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0", Digest: "abc123"}
+	prov, err := p.Provenance(context.Background(), resolved)
+	if err != nil {
+		t.Fatalf("Provenance() error = %v, want nil", err)
+	}
+	wantSource := codeloadTarballURL(srv.URL, "saola-ai", "skill-go", "v2.1.0")
+	if prov.SourceURL != wantSource {
+		t.Errorf("SourceURL = %q, want %q", prov.SourceURL, wantSource)
+	}
+	if prov.Provider != "github" {
+		t.Errorf("Provider = %q, want %q", prov.Provider, "github")
+	}
+	if prov.Digest != "abc123" {
+		t.Errorf("Digest = %q, want %q", prov.Digest, "abc123")
+	}
+	if prov.FetchedAt.IsZero() {
+		t.Error("FetchedAt is zero, want non-zero")
+	}
+}
+
+func TestProviderSendsAuthorizationHeader(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewEncoder(w).Encode(commitResponse{SHA: "abc123"})
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL, Token: "testtoken123"}
+	if _, err := p.ResolveVersion(context.Background(), provider.Coordinates{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"}); err != nil {
+		t.Fatalf("ResolveVersion() error = %v, want nil", err)
+	}
+
+	if gotAuth != "Bearer testtoken123" {
+		t.Errorf("Authorization header = %q, want %q", gotAuth, "Bearer testtoken123")
+	}
+}
+
+func TestProviderNeverLogsCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	const secret = "supersecrettoken-do-not-leak"
+	p := &Provider{APIBaseURL: srv.URL, Token: secret}
+	_, err := p.ResolveVersion(context.Background(), provider.Coordinates{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err == nil {
+		t.Fatal("ResolveVersion() error = nil, want error for 500 response")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("error = %q, leaks the configured token", err.Error())
+	}
+}
+
+func TestProviderRejectsUnsupportedHost(t *testing.T) {
+	p := &Provider{}
+	_, err := p.ResolveVersion(context.Background(), provider.Coordinates{Package: "gitlab.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err == nil {
+		t.Fatal("ResolveVersion() error = nil, want error for unsupported host")
+	}
+}
