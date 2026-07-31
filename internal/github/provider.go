@@ -279,7 +279,7 @@ func (p *Provider) resolveSourceURL(ctx context.Context, owner, repo, tag, diges
 			}
 		}
 	}
-	return codeloadTarballURL(p.codeloadBase(), owner, repo, digest), nil
+	return codeloadCommitTarballURL(p.codeloadBase(), owner, repo, digest), nil
 }
 
 // DownloadBundle downloads the artifact's bundle, preferring a matching

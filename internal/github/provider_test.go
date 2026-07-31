@@ -163,7 +163,7 @@ func TestProviderDownloadBundleFallsBackWhenReleaseHasNoMatchingAsset(t *testing
 			{Name: "checksums.txt", BrowserDownloadURL: "http://unused/checksums.txt"},
 		}})
 	})
-	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/abc123commitsha", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/abc123commitsha", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("codeload bytes"))
 	})
 	srv := httptest.NewServer(mux)
@@ -190,7 +190,7 @@ func TestProviderDownloadBundleFallsBackWhenNoRelease(t *testing.T) {
 	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/abc123commitsha", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/abc123commitsha", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("codeload bytes"))
 	})
 	srv := httptest.NewServer(mux)
@@ -226,7 +226,7 @@ func TestProviderDownloadBundleUsesResolvedCommitNotTag(t *testing.T) {
 		t.Error("codeload fallback used the mutable tag instead of the resolved commit SHA")
 		w.WriteHeader(http.StatusInternalServerError)
 	})
-	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/deadbeefcommitsha", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/deadbeefcommitsha", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("immutable bytes"))
 	})
 	srv := httptest.NewServer(mux)
@@ -253,7 +253,7 @@ func TestProviderProvenanceMirrorsSourceResolution(t *testing.T) {
 	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/abc123", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/abc123", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("codeload bytes"))
 	})
 	srv := httptest.NewServer(mux)
@@ -265,7 +265,7 @@ func TestProviderProvenanceMirrorsSourceResolution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Provenance() error = %v, want nil", err)
 	}
-	wantSource := codeloadTarballURL(srv.URL, "saola-ai", "skill-go", "abc123")
+	wantSource := codeloadCommitTarballURL(srv.URL, "saola-ai", "skill-go", "abc123")
 	if prov.SourceURL != wantSource {
 		t.Errorf("SourceURL = %q, want %q", prov.SourceURL, wantSource)
 	}
@@ -427,7 +427,7 @@ func TestProviderDownloadBundleUnexpectedStatus(t *testing.T) {
 	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/abc123commitsha", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/abc123commitsha", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 	srv := httptest.NewServer(mux)
