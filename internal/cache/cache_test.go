@@ -107,6 +107,23 @@ func TestCacheRejectsUnsupportedAlgorithm(t *testing.T) {
 	}
 }
 
+func TestCacheHasInvalidChecksumFormat(t *testing.T) {
+	c := &Cache{Root: t.TempDir()}
+	if _, err := c.Has("not-a-valid-checksum"); err == nil {
+		t.Error("Has() error = nil, want error for a checksum with no \"algo:hex\" separator")
+	}
+	if _, err := c.Has("md5:abcd1234"); err == nil {
+		t.Error("Has() error = nil, want error for an unsupported algorithm")
+	}
+}
+
+func TestCacheOpenInvalidChecksumFormat(t *testing.T) {
+	c := &Cache{Root: t.TempDir()}
+	if _, err := c.Open("not-a-valid-checksum"); err == nil {
+		t.Error("Open() error = nil, want error for a checksum with no \"algo:hex\" separator")
+	}
+}
+
 func TestCacheDefaultRoot(t *testing.T) {
 	c := &Cache{}
 	root := c.root()
