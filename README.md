@@ -11,27 +11,43 @@ and [`docs/adr/`](docs/adr/) for the architectural decisions behind it.
 
 ## Manifest format (`saola.yaml`)
 
-Artifacts (skills, policies, or rules) are declared as GitHub repositories pinned to a version
-tag — GitHub itself is the registry (see [ADR-0001](docs/adr/0001-github-as-registry.md)):
+Artifacts (skills, policies, or rules) are identified by a Go-module-style **package path** —
+`<host>/<owner>/<repo>` — the same way a Go import path self-describes its VCS host, so there's
+no separate `provider:` field. GitHub itself is the registry (see
+[ADR-0001](docs/adr/0001-github-as-registry.md)); `github.com` is the only recognized host today.
 
 ```yaml
-version: 1
+version: 2
 artifacts:
   - name: skill-go
     type: skill
-    repo: saola-ai/skill-go
+    package: github.com/saola-ai/skill-go
     version: v2.1.0
   - name: policy-security
     type: policy
-    repo: saola-ai/policy-security
+    package: github.com/saola-ai/policy-security
     version: v1.0.0
+  - name: workflow-review
+    type: rule
+    package: github.com/saola-ai/workflow-review
+    version: v3.2.0
+    dependencies:
+      - package: github.com/saola-ai/policy-security
+        version: v1.0.0
 ```
 
-- `version` — manifest schema version (currently `1`)
+- `version` — manifest schema version (currently `2`)
 - `artifacts[].name` — unique identifier for the artifact within this manifest
 - `artifacts[].type` — one of `skill`, `policy`, `rule`
-- `artifacts[].repo` — GitHub repository in `owner/repo` form
-- `artifacts[].version` — the Git tag/release to resolve
+- `artifacts[].package` — `host/owner/repo`, e.g. `github.com/saola-ai/skill-go`; the host must
+  be a recognized provider (currently only `github.com`)
+- `artifacts[].version` — an **exact** `v`-prefixed semantic version (e.g. `v2.1.0`), validated
+  as real semver — version ranges (`^1.2.3`, `~1.2.3`) are rejected
+- `artifacts[].dependencies` — *optional*, the artifact's own **direct** dependencies, each a
+  `{package, version}` pair validated with the same rules as a top-level artifact. These are
+  parsed and validated for correctness only — Saola does not fetch or resolve them, and does not
+  walk transitive dependencies-of-dependencies (a dependency entry has no `dependencies` field of
+  its own)
 
 ## Usage
 

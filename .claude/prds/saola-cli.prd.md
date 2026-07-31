@@ -73,10 +73,14 @@ propagate that change to everyone else via `saola update`**.
 | 1 | Manifest format defined | A developer can write a `saola.yaml` declaring artifacts with GitHub source + version | complete | [.claude/plans/saola-cli.plan.md](../plans/saola-cli.plan.md) |
 | 2 | `saola install` | A developer can run one command on a fresh clone and get every declared artifact locally | complete | [docs/testing/saola-cli-install-update.tdd.md](../../docs/testing/saola-cli-install-update.tdd.md) |
 | 3 | `saola update` | A developer can re-run one command to sync local artifacts to a changed manifest | complete | [docs/testing/saola-cli-install-update.tdd.md](../../docs/testing/saola-cli-install-update.tdd.md) |
+| 4 | Manifest schema v2 (package coordinates, exact semver, direct dependencies) | A developer can declare an artifact's own direct dependencies in the manifest, with stricter validation on package identity and version format | complete | [docs/testing/saola-manifest-v2.tdd.md](../../docs/testing/saola-manifest-v2.tdd.md) |
 
 ## Open Questions
-- [ ] What exact fields does the manifest need (artifact name, GitHub repo, version, artifact
-      type, target install path)?
+- [x] What exact fields does the manifest need (artifact name, GitHub repo, version, artifact
+      type, target install path)? — Resolved in milestone 4: `name`, `type`, `package`
+      (Go-module-style `host/owner/repo`), `version` (exact semver), optional `dependencies`
+      (direct-only, `{package, version}` pairs). No per-artifact target install path override —
+      the type-based `.claude/<type>s/<name>/` convention from milestone 2 covers it.
 - [ ] How are version conflicts handled if two entries reference the same underlying artifact
       at different versions? (MVP may simply disallow this rather than resolve it)
 - [ ] How does `saola` authenticate against private GitHub repos, if at all, for MVP?
