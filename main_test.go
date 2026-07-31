@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/nduyhai/saola/internal/install"
+	"github.com/nduyhai/saola/internal/lock"
+	"github.com/nduyhai/saola/internal/provider"
 )
 
 func TestRunManifestValidateValidManifest(t *testing.T) {
@@ -427,5 +429,161 @@ func TestRunWhyMissingManifestDefaultsToSaolaYaml(t *testing.T) {
 
 	if code != 1 {
 		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+// withProvider overrides newProvider for the duration of a test and
+// restores it afterward.
+func withProvider(t *testing.T, p provider.ArtifactProvider) {
+	t.Helper()
+	orig := newProvider
+	newProvider = func() provider.ArtifactProvider { return p }
+	t.Cleanup(func() { newProvider = orig })
+}
+
+// countingProvider wraps an ArtifactProvider and counts ResolveVersion
+// calls, so tests can assert that graph validation runs before any
+// network-shaped call.
+type countingProvider struct {
+	provider.ArtifactProvider
+	resolveCalls int
+}
+
+func (c *countingProvider) ResolveVersion(ctx context.Context, coords provider.Coordinates) (provider.ResolvedVersion, error) {
+	c.resolveCalls++
+	return c.ArtifactProvider.ResolveVersion(ctx, coords)
+}
+
+func graphFixtureProvider(t *testing.T) *provider.MemoryProvider {
+	t.Helper()
+	entries := map[provider.Coordinates]provider.MemoryEntry{
+		{Package: "github.com/x/a", Version: "v1.0.0"}: {
+			Resolved:   provider.ResolvedVersion{Package: "github.com/x/a", Version: "v1.0.0", Digest: "commit-a"},
+			Manifest:   provider.ArtifactManifest{Name: "skill-a", Type: "skill", Version: "v1.0.0"},
+			Bundle:     buildTarGz(t, "bundle", map[string]string{"f.txt": "a"}),
+			Provenance: provider.Provenance{Provider: "memory", SourceURL: "memory://a", Digest: "commit-a"},
+		},
+		{Package: "github.com/x/b", Version: "v1.0.0"}: {
+			Resolved:   provider.ResolvedVersion{Package: "github.com/x/b", Version: "v1.0.0", Digest: "commit-b"},
+			Manifest:   provider.ArtifactManifest{Name: "skill-b", Type: "skill", Version: "v1.0.0"},
+			Bundle:     buildTarGz(t, "bundle", map[string]string{"f.txt": "b"}),
+			Provenance: provider.Provenance{Provider: "memory", SourceURL: "memory://b", Digest: "commit-b"},
+		},
+	}
+	return provider.NewMemoryProvider(entries)
+}
+
+func TestRunLockWritesLockFile(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+	withProvider(t, graphFixtureProvider(t))
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lock", path}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr = %s", code, stderr.String())
+	}
+
+	lockPath := filepath.Join(filepath.Dir(path), "saola.lock")
+	f, err := os.Open(lockPath)
+	if err != nil {
+		t.Fatalf("saola.lock was not written: %v", err)
+	}
+	defer f.Close()
+
+	l, err := lock.Parse(f)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if len(l.Artifacts) != 2 {
+		t.Fatalf("len(Artifacts) = %d, want 2", len(l.Artifacts))
+	}
+	if l.ManifestDigest == "" {
+		t.Error("ManifestDigest is empty")
+	}
+}
+
+func TestRunLockDoesNotOverwriteExistingLockOnFailure(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+	withProvider(t, provider.NewMemoryProvider(nil)) // no entries -> resolution fails
+
+	lockPath := filepath.Join(filepath.Dir(path), "saola.lock")
+	const sentinel = "version: 1\nmanifestDigest: sha256:sentinel\nartifacts: []\n"
+	if err := os.WriteFile(lockPath, []byte(sentinel), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lock", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+	got, err := os.ReadFile(lockPath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(got) != sentinel {
+		t.Errorf("existing lock file was modified on failure: got %q, want unchanged %q", got, sentinel)
+	}
+}
+
+func TestRunLockValidatesGraphBeforeResolving(t *testing.T) {
+	path := writeTempManifest(t, graphConflictManifestYAML)
+	cp := &countingProvider{ArtifactProvider: provider.NewMemoryProvider(nil)}
+	withProvider(t, cp)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lock", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "duplicate declaration") {
+		t.Errorf("stderr = %q, want it to mention duplicate declaration", stderr.String())
+	}
+	if cp.resolveCalls != 0 {
+		t.Errorf("resolveCalls = %d, want 0 — graph validation must run before any resolution", cp.resolveCalls)
+	}
+}
+
+func TestRunLockMalformedManifest(t *testing.T) {
+	withProvider(t, provider.NewMemoryProvider(nil))
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lock", "internal/manifest/testdata/invalid.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunLockMissingManifestDefaultsToSaolaYaml(t *testing.T) {
+	withProvider(t, provider.NewMemoryProvider(nil))
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lock"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunLockHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lock", "--help"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	if !strings.Contains(stdout.String(), "saola lock") {
+		t.Errorf("stdout = %q, want it to mention saola lock", stdout.String())
+	}
+}
+
+func TestRunLockTooManyArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lock", "a", "b"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
 	}
 }
