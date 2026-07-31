@@ -77,6 +77,56 @@ content.
 private repos yet. Fetching uses `codeload.github.com` directly (no `git`/`gh` shell-out, no
 extra dependency beyond `gopkg.in/yaml.v3`).
 
+## Dependency graph (`saola graph`, `saola why`)
+
+```shell
+go run . graph [--format text|json] [path-to-saola.yaml]   # defaults to ./saola.yaml
+go run . why <package> [path-to-saola.yaml]                 # defaults to ./saola.yaml
+```
+
+Both commands build a **canonical dependency graph** purely from what's already declared in the
+manifest — no network access, no fetching, no installing. A graph node is identified by its
+`{package, version}` coordinate, not by the artifact's `name`. The graph is **closed**: every
+`dependencies` entry must exactly match some other top-level artifact's coordinate in the same
+manifest (see [ADR-0002](docs/adr/0002-dependency-graph-identity-and-conflicts.md) for the
+rationale). Building the graph rejects, with a specific error for each:
+
+- **Duplicate declaration** — two artifacts declaring the identical `package`+`version`.
+- **Version conflict** — the same `package` referenced at more than one distinct `version`
+  (whether as a root artifact or as a dependency target). Conflicts fail validation outright —
+  Saola never silently picks a version for you.
+- **Unknown dependency** — a `dependencies` entry whose `package`+`version` matches no top-level
+  artifact in the manifest.
+- **Cycle** — any length, including an artifact depending on itself.
+
+`graph` prints every node (sorted by `package`, then `version`) with its own sorted dependencies,
+or `--format json` for a documented, equally deterministic JSON shape:
+
+```json
+{
+  "nodes": [
+    {
+      "package": "host/owner/repo",
+      "version": "vX.Y.Z",
+      "name": "artifact name",
+      "dependencies": [{"package": "...", "version": "..."}]
+    }
+  ]
+}
+```
+
+`dependencies` is always an array (never `null`), even for a node with none. Output is identical
+regardless of the order artifacts are declared in the manifest.
+
+`why <package>` explains every reason a package appears in the graph: whether it's declared
+directly as a top-level artifact, and every distinct dependency path from another root artifact
+that reaches it.
+
+**Limitation, stated explicitly**: dependencies are declared entirely in the project manifest —
+Saola does not yet discover dependencies from a downloaded artifact's own content. A dependency
+that isn't also a top-level artifact in the manifest fails validation rather than being resolved
+remotely; see ADR-0002.
+
 ## Development
 
 ```shell

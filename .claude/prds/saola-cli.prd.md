@@ -81,8 +81,12 @@ propagate that change to everyone else via `saola update`**.
       (Go-module-style `host/owner/repo`), `version` (exact semver), optional `dependencies`
       (direct-only, `{package, version}` pairs). No per-artifact target install path override —
       the type-based `.claude/<type>s/<name>/` convention from milestone 2 covers it.
-- [ ] How are version conflicts handled if two entries reference the same underlying artifact
-      at different versions? (MVP may simply disallow this rather than resolve it)
+- [x] How are version conflicts handled if two entries reference the same underlying artifact
+      at different versions? (MVP may simply disallow this rather than resolve it) — Resolved:
+      disallowed. `saola graph`/`saola why`'s dependency-graph validation rejects a version
+      conflict outright (naming the package, every requested version, and who requested each),
+      the same way it rejects duplicate declarations and unknown dependencies. See
+      [ADR-0002](../../docs/adr/0002-dependency-graph-identity-and-conflicts.md).
 - [ ] How does `saola` authenticate against private GitHub repos, if at all, for MVP?
 - [ ] Does the manifest live only at the project root, or does it need to support
       monorepos/multiple manifests?
