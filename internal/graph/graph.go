@@ -88,6 +88,24 @@ func (e *UnknownDependencyError) Error() string {
 	return fmt.Sprintf("unknown dependency %s@%s requested by %s (not declared as a top-level artifact in this manifest)", e.Package, e.Version, e.RequestedBy)
 }
 
+// CycleError indicates a dependency cycle was detected. Path lists the
+// packages in the cycle, in traversal order, ending back at the package
+// that closes the loop.
+type CycleError struct {
+	Path []string
+}
+
+func (e *CycleError) Error() string {
+	out := ""
+	for i, p := range e.Path {
+		if i > 0 {
+			out += " -> "
+		}
+		out += p
+	}
+	return "dependency cycle detected: " + out
+}
+
 func less(a, b manifest.Dependency) bool {
 	if a.Package != b.Package {
 		return a.Package < b.Package
@@ -118,7 +136,62 @@ func Build(m *manifest.Manifest) (*Graph, error) {
 		return nil, err
 	}
 
-	return construct(m, byCoordinate), nil
+	g := construct(m, byCoordinate)
+	if err := g.detectCycles(); err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// detectCycles walks every node via DFS, reporting the first cycle found
+// (an on-stack check performed before the visited check, so a node still
+// mid-recursion is always treated as a cycle rather than a harmless
+// revisit).
+func (g *Graph) detectCycles() error {
+	onStack := make(map[manifest.Dependency]bool)
+	visited := make(map[manifest.Dependency]bool)
+
+	var visit func(c manifest.Dependency, path []string) error
+	visit = func(c manifest.Dependency, path []string) error {
+		if onStack[c] {
+			return &CycleError{Path: appendPath(path, c.Package)}
+		}
+		if visited[c] {
+			return nil
+		}
+
+		onStack[c] = true
+		defer delete(onStack, c)
+
+		newPath := appendPath(path, c.Package)
+		for _, dep := range g.nodes[c].Dependencies {
+			if err := visit(dep, newPath); err != nil {
+				return err
+			}
+		}
+
+		visited[c] = true
+		return nil
+	}
+
+	for _, c := range g.order {
+		if !visited[c] {
+			if err := visit(c, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// appendPath returns a new slice — path with pkg appended — without
+// aliasing path's backing array, so sibling recursive calls sharing the
+// same parent path can't corrupt each other's view of it.
+func appendPath(path []string, pkg string) []string {
+	newPath := make([]string, len(path)+1)
+	copy(newPath, path)
+	newPath[len(path)] = pkg
+	return newPath
 }
 
 func duplicateDeclarationErrors(byCoordinate map[manifest.Dependency][]string) []error {
