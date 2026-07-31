@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nduyhai/saola/internal/archive"
 	"github.com/nduyhai/saola/internal/install"
 	"github.com/nduyhai/saola/internal/lock"
 	"github.com/nduyhai/saola/internal/manifest"
@@ -754,5 +757,191 @@ func TestRunVerifyTooManyArgs(t *testing.T) {
 
 	if code != 2 {
 		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+// lockInstallFixture writes a manifest and a saola.lock that exactly
+// matches a real in-memory bundle, and returns a provider serving that
+// bundle for the locked commit, so `saola install --frozen` (and the
+// lock-aware non-frozen path) can be exercised without any network.
+func lockInstallFixture(t *testing.T) (manifestPath string, p *provider.MemoryProvider) {
+	t.Helper()
+	dir := t.TempDir()
+	manifestPath = filepath.Join(dir, "saola.yaml")
+
+	const manifestYAML = `version: 2
+artifacts:
+  - name: skill-go
+    type: skill
+    package: github.com/x/skill-go
+    version: v1.0.0
+`
+	if err := os.WriteFile(manifestPath, []byte(manifestYAML), 0o644); err != nil {
+		t.Fatalf("WriteFile manifest: %v", err)
+	}
+	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
+		{Name: "skill-go", Type: "skill", Package: "github.com/x/skill-go", Version: "v1.0.0"},
+	}}
+
+	bundle := buildTarGz(t, "bundle", map[string]string{"SKILL.md": "hello"})
+	scratch := t.TempDir()
+	if err := archive.ExtractTarGz(bytes.NewReader(bundle), scratch); err != nil {
+		t.Fatalf("extract fixture bundle: %v", err)
+	}
+	contentDigest, err := treedigest.Hash(scratch)
+	if err != nil {
+		t.Fatalf("treedigest.Hash: %v", err)
+	}
+	manifestDigest, err := lock.ManifestDigest(m)
+	if err != nil {
+		t.Fatalf("ManifestDigest: %v", err)
+	}
+
+	const commit = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	l := &lock.Lock{
+		Version:        lock.FormatVersion,
+		ManifestDigest: manifestDigest,
+		Artifacts: []lock.Entry{{
+			Name: "skill-go", Type: "skill", Package: "github.com/x/skill-go", Version: "v1.0.0",
+			Commit:        commit,
+			ArchiveDigest: sha256HexOf(bundle),
+			ContentDigest: contentDigest,
+		}},
+	}
+	data, err := l.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "saola.lock"), data, 0o644); err != nil {
+		t.Fatalf("WriteFile lock: %v", err)
+	}
+
+	entries := map[provider.Coordinates]provider.MemoryEntry{
+		{Package: "github.com/x/skill-go", Version: "v1.0.0"}: {
+			Resolved: provider.ResolvedVersion{Package: "github.com/x/skill-go", Version: "v1.0.0", Digest: commit},
+			Bundle:   bundle,
+		},
+	}
+	return manifestPath, provider.NewMemoryProvider(entries)
+}
+
+func sha256HexOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func TestRunInstallFrozenSuccess(t *testing.T) {
+	path, p := lockInstallFixture(t)
+	withProvider(t, p)
+	baseDir := t.TempDir()
+	withBaseDir(t, baseDir)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "--frozen", path}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	dir, err := install.TargetDir(baseDir, manifest.Artifact{Name: "skill-go", Type: "skill"})
+	if err != nil {
+		t.Fatalf("TargetDir: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(got) != "hello" {
+		t.Errorf("installed content = %q, want %q", got, "hello")
+	}
+}
+
+func TestRunInstallFrozenRequiresLock(t *testing.T) {
+	path, p := lockInstallFixture(t)
+	if err := os.Remove(filepath.Join(filepath.Dir(path), "saola.lock")); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	withProvider(t, p)
+	withBaseDir(t, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "--frozen", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "--frozen") {
+		t.Errorf("stderr = %q, want it to mention --frozen", stderr.String())
+	}
+}
+
+func TestRunInstallFrozenRejectsStaleLock(t *testing.T) {
+	path, p := lockInstallFixture(t)
+	lockPath := filepath.Join(filepath.Dir(path), "saola.lock")
+	f, err := os.Open(lockPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	l, err := lock.Parse(f)
+	f.Close()
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	l.ManifestDigest = "sha256:" + strings.Repeat("0", 64)
+	data, err := l.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if err := os.WriteFile(lockPath, data, 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	withProvider(t, p)
+	withBaseDir(t, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "--frozen", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunInstallNonFrozenUsesValidLockWhenPresent(t *testing.T) {
+	path, p := lockInstallFixture(t)
+	withProvider(t, p)
+	baseDir := t.TempDir()
+	withBaseDir(t, baseDir)
+	// A fetcher that always fails proves the tag-based fallback path was
+	// never used — the lock-driven path must have installed instead.
+	withFetcher(t, &fakeFetcher{}, baseDir)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", path}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	dir, err := install.TargetDir(baseDir, manifest.Artifact{Name: "skill-go", Type: "skill"})
+	if err != nil {
+		t.Fatalf("TargetDir: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil {
+		t.Errorf("installed via lock path: %v", err)
+	}
+}
+
+func TestRunInstallFallsBackWithNoteWhenLockMissing(t *testing.T) {
+	fetcher := &fakeFetcher{bodies: map[string][]byte{
+		"saola-ai/skill-go@v2.1.0": buildTarGz(t, "skill-go-2.1.0", map[string]string{"SKILL.md": "hello"}),
+	}}
+	withFetcher(t, fetcher, t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "internal/install/testdata/install.yaml"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "saola lock") {
+		t.Errorf("stdout = %q, want an actionable recommendation to run saola lock", stdout.String())
 	}
 }
