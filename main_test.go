@@ -15,7 +15,9 @@ import (
 
 	"github.com/nduyhai/saola/internal/install"
 	"github.com/nduyhai/saola/internal/lock"
+	"github.com/nduyhai/saola/internal/manifest"
 	"github.com/nduyhai/saola/internal/provider"
+	"github.com/nduyhai/saola/internal/treedigest"
 )
 
 func TestRunManifestValidateValidManifest(t *testing.T) {
@@ -582,6 +584,173 @@ func TestRunLockHelp(t *testing.T) {
 func TestRunLockTooManyArgs(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"lock", "a", "b"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+// verifyFixture writes a manifest, a matching installed artifact
+// directory, and a saola.lock that exactly matches both, returning the
+// manifest path and the base install directory to use.
+func verifyFixture(t *testing.T) (manifestPath, baseDir string) {
+	t.Helper()
+	dir := t.TempDir()
+	baseDir = filepath.Join(dir, "claude")
+	manifestPath = filepath.Join(dir, "saola.yaml")
+
+	const manifestYAML = `version: 2
+artifacts:
+  - name: skill-go
+    type: skill
+    package: github.com/x/skill-go
+    version: v1.0.0
+`
+	if err := os.WriteFile(manifestPath, []byte(manifestYAML), 0o644); err != nil {
+		t.Fatalf("WriteFile manifest: %v", err)
+	}
+	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
+		{Name: "skill-go", Type: "skill", Package: "github.com/x/skill-go", Version: "v1.0.0"},
+	}}
+	a := m.Artifacts[0]
+
+	installDir, err := install.TargetDir(baseDir, a)
+	if err != nil {
+		t.Fatalf("TargetDir: %v", err)
+	}
+	if err := os.MkdirAll(installDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(installDir, "SKILL.md"), []byte("hello"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	contentDigest, err := treedigest.Hash(installDir)
+	if err != nil {
+		t.Fatalf("treedigest.Hash: %v", err)
+	}
+	manifestDigest, err := lock.ManifestDigest(m)
+	if err != nil {
+		t.Fatalf("ManifestDigest: %v", err)
+	}
+
+	l := &lock.Lock{
+		Version:        lock.FormatVersion,
+		ManifestDigest: manifestDigest,
+		Artifacts: []lock.Entry{{
+			Name: a.Name, Type: a.Type, Package: a.Package, Version: a.Version,
+			Commit:        "0123456789abcdef0123456789abcdef01234567",
+			ArchiveDigest: "sha256:" + strings.Repeat("0", 63) + "a",
+			ContentDigest: contentDigest,
+		}},
+	}
+	data, err := l.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	lockPath := filepath.Join(dir, "saola.lock")
+	if err := os.WriteFile(lockPath, data, 0o644); err != nil {
+		t.Fatalf("WriteFile lock: %v", err)
+	}
+
+	return manifestPath, baseDir
+}
+
+// withBaseDir overrides installBaseDir for the duration of a test and
+// restores it afterward.
+func withBaseDir(t *testing.T, baseDir string) {
+	t.Helper()
+	orig := installBaseDir
+	installBaseDir = baseDir
+	t.Cleanup(func() { installBaseDir = orig })
+}
+
+func TestRunVerifyOK(t *testing.T) {
+	path, baseDir := verifyFixture(t)
+	withBaseDir(t, baseDir)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"verify", path}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "ok") {
+		t.Errorf("stdout = %q, want it to mention ok", stdout.String())
+	}
+}
+
+func TestRunVerifyDetectsMissingArtifact(t *testing.T) {
+	path, baseDir := verifyFixture(t)
+	withBaseDir(t, baseDir)
+
+	installDir, err := install.TargetDir(baseDir, manifest.Artifact{Name: "skill-go", Type: "skill"})
+	if err != nil {
+		t.Fatalf("TargetDir: %v", err)
+	}
+	if err := os.RemoveAll(installDir); err != nil {
+		t.Fatalf("RemoveAll: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"verify", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1; stdout=%s", code, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "missing") {
+		t.Errorf("stdout = %q, want it to mention missing", stdout.String())
+	}
+}
+
+func TestRunVerifyLockFileMissing(t *testing.T) {
+	path, baseDir := verifyFixture(t)
+	withBaseDir(t, baseDir)
+	if err := os.Remove(filepath.Join(filepath.Dir(path), "saola.lock")); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"verify", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunVerifyMalformedManifest(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"verify", "internal/manifest/testdata/invalid.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunVerifyMissingManifestDefaultsToSaolaYaml(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"verify"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunVerifyHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"verify", "--help"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	if !strings.Contains(stdout.String(), "saola verify") {
+		t.Errorf("stdout = %q, want it to mention saola verify", stdout.String())
+	}
+}
+
+func TestRunVerifyTooManyArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"verify", "a", "b"}, &stdout, &stderr)
 
 	if code != 2 {
 		t.Fatalf("run() = %d, want 2", code)
