@@ -29,7 +29,7 @@ func TestPruneRemovesStaleKeepsDeclared(t *testing.T) {
 	m := &manifest.Manifest{
 		Version: 1,
 		Artifacts: []manifest.Artifact{
-			{Name: "skill-go", Type: "skill", Repo: "saola-ai/skill-go", Version: "v1.0.0"},
+			{Name: "skill-go", Type: "skill", Package: "github.com/saola-ai/skill-go", Version: "v1.0.0"},
 		},
 	}
 
@@ -67,7 +67,7 @@ func TestPruneMissingTypeDirIsNoOp(t *testing.T) {
 	m := &manifest.Manifest{
 		Version: 1,
 		Artifacts: []manifest.Artifact{
-			{Name: "skill-go", Type: "skill", Repo: "saola-ai/skill-go", Version: "v1.0.0"},
+			{Name: "skill-go", Type: "skill", Package: "github.com/saola-ai/skill-go", Version: "v1.0.0"},
 		},
 	}
 
@@ -87,7 +87,7 @@ func TestPruneAllDeclaredKeepsEverything(t *testing.T) {
 	m := &manifest.Manifest{
 		Version: 1,
 		Artifacts: []manifest.Artifact{
-			{Name: "skill-go", Type: "skill", Repo: "saola-ai/skill-go", Version: "v1.0.0"},
+			{Name: "skill-go", Type: "skill", Package: "github.com/saola-ai/skill-go", Version: "v1.0.0"},
 		},
 	}
 

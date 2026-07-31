@@ -70,8 +70,8 @@ func TestInstallAllSucceed(t *testing.T) {
 	m := &manifest.Manifest{
 		Version: 1,
 		Artifacts: []manifest.Artifact{
-			{Name: "skill-go", Type: "skill", Repo: "saola-ai/skill-go", Version: "v2.1.0"},
-			{Name: "policy-security", Type: "policy", Repo: "saola-ai/policy-security", Version: "v1.0.0"},
+			{Name: "skill-go", Type: "skill", Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"},
+			{Name: "policy-security", Type: "policy", Package: "github.com/saola-ai/policy-security", Version: "v1.0.0"},
 		},
 	}
 	fetcher := &fakeFetcher{bodies: map[string][]byte{
@@ -108,8 +108,8 @@ func TestInstallContinuesPastFailure(t *testing.T) {
 	m := &manifest.Manifest{
 		Version: 1,
 		Artifacts: []manifest.Artifact{
-			{Name: "skill-broken", Type: "skill", Repo: "saola-ai/skill-broken", Version: "v1.0.0"},
-			{Name: "skill-go", Type: "skill", Repo: "saola-ai/skill-go", Version: "v2.1.0"},
+			{Name: "skill-broken", Type: "skill", Package: "github.com/saola-ai/skill-broken", Version: "v1.0.0"},
+			{Name: "skill-go", Type: "skill", Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"},
 		},
 	}
 	fetcher := &fakeFetcher{
@@ -170,7 +170,7 @@ func TestInstallOverwritesStaleFiles(t *testing.T) {
 	m := &manifest.Manifest{
 		Version: 1,
 		Artifacts: []manifest.Artifact{
-			{Name: "skill-go", Type: "skill", Repo: "saola-ai/skill-go", Version: "v2.1.0"},
+			{Name: "skill-go", Type: "skill", Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"},
 		},
 	}
 	fetcher := &fakeFetcher{bodies: map[string][]byte{

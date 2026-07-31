@@ -1,6 +1,6 @@
-version: 1
+version: 2
 artifacts:
   - name: skill-go
     type: skill
-    repo: saola-ai/skill-go
+    package: github.com/saola-ai/skill-go
     version: v2.1.0

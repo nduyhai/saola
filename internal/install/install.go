@@ -93,7 +93,7 @@ func Install(ctx context.Context, m *manifest.Manifest, opts Options) Results {
 }
 
 func installOne(ctx context.Context, f Fetcher, baseDir string, a manifest.Artifact) error {
-	owner, repo, err := splitRepo(a.Repo)
+	owner, repo, err := splitPackage(a.Package)
 	if err != nil {
 		return err
 	}
@@ -115,10 +115,17 @@ func installOne(ctx context.Context, f Fetcher, baseDir string, a manifest.Artif
 	return nil
 }
 
-func splitRepo(repo string) (owner, name string, err error) {
-	parts := strings.SplitN(repo, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", fmt.Errorf("invalid repo %q, want \"owner/repo\"", repo)
+// splitPackage parses a Go-module-style package path ("host/owner/repo")
+// into the owner/repo pair the Fetcher needs. It defensively rejects
+// unsupported hosts even though Manifest.Validate() should already have
+// caught this — installOne does not assume its caller validated.
+func splitPackage(pkg string) (owner, repo string, err error) {
+	parts := strings.Split(pkg, "/")
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return "", "", fmt.Errorf("invalid package %q, want \"host/owner/repo\"", pkg)
 	}
-	return parts[0], parts[1], nil
+	if parts[0] != "github.com" {
+		return "", "", fmt.Errorf("unsupported provider host %q in package %q", parts[0], pkg)
+	}
+	return parts[1], parts[2], nil
 }
