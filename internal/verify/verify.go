@@ -15,11 +15,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nduyhai/saola/internal/graph"
-	"github.com/nduyhai/saola/internal/install"
-	"github.com/nduyhai/saola/internal/lock"
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/treedigest"
+	"github.com/saola-ai/saola/internal/graph"
+	"github.com/saola-ai/saola/internal/install"
+	"github.com/saola-ai/saola/internal/lock"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/treedigest"
 )
 
 // Status is one of the five classification terms this package produces.

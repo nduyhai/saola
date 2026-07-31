@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nduyhai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/provider"
 )
 
 func TestProviderImplementsArtifactProvider(t *testing.T) {

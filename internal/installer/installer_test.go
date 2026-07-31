@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nduyhai/saola/internal/cache"
-	"github.com/nduyhai/saola/internal/lock"
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/provider"
-	"github.com/nduyhai/saola/internal/resolver"
+	"github.com/saola-ai/saola/internal/cache"
+	"github.com/saola-ai/saola/internal/lock"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/resolver"
 )
 
 func coord(pkg, version string) provider.Coordinates {

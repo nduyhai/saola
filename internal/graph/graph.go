@@ -15,7 +15,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 // Node is one artifact in the dependency graph, identified by its

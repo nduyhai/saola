@@ -88,11 +88,11 @@ afterward (gitignored, not committed).
 
 ```
 go test -coverprofile=coverage.out ./...
-ok  	github.com/nduyhai/saola                        0.820s	coverage: 87.1% of statements
-ok  	github.com/nduyhai/saola/internal/archive        (cached)	coverage: 80.9% of statements
-ok  	github.com/nduyhai/saola/internal/github         (cached)	coverage: 88.2% of statements
-ok  	github.com/nduyhai/saola/internal/install        0.426s	coverage: 81.2% of statements
-ok  	github.com/nduyhai/saola/internal/manifest       0.396s	coverage: 93.9% of statements
+ok  	github.com/saola-ai/saola                        0.820s	coverage: 87.1% of statements
+ok  	github.com/saola-ai/saola/internal/archive        (cached)	coverage: 80.9% of statements
+ok  	github.com/saola-ai/saola/internal/github         (cached)	coverage: 88.2% of statements
+ok  	github.com/saola-ai/saola/internal/install        0.426s	coverage: 81.2% of statements
+ok  	github.com/saola-ai/saola/internal/manifest       0.396s	coverage: 93.9% of statements
 
 go tool cover -func=coverage.out
 total: (statements) 86.2%

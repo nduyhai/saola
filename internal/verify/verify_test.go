@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nduyhai/saola/internal/install"
-	"github.com/nduyhai/saola/internal/lock"
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/treedigest"
+	"github.com/saola-ai/saola/internal/install"
+	"github.com/saola-ai/saola/internal/lock"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/treedigest"
 )
 
 func writeInstalledArtifact(t *testing.T, baseDir string, a manifest.Artifact, files map[string]string) string {

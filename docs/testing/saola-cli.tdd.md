@@ -36,7 +36,7 @@ Derived from the plan/PRD (no gaps requiring new journeys):
   --- PASS: TestValidateUnsupportedSchemaVersion (0.00s)
   --- PASS: TestValidateMissingRepo (0.00s)
   PASS
-  ok  	github.com/nduyhai/saola/internal/manifest	0.331s
+  ok  	github.com/saola-ai/saola/internal/manifest	0.331s
   ```
 
 ### CLI dispatcher
@@ -50,7 +50,7 @@ Derived from the plan/PRD (no gaps requiring new journeys):
   --- PASS: TestRunUnknownCommand (0.00s)
   --- PASS: TestRunNoArgs (0.00s)
   PASS
-  ok  	github.com/nduyhai/saola	0.337s
+  ok  	github.com/saola-ai/saola	0.337s
   ```
 - Manual sanity check (`go run . manifest validate ...`) against both fixtures confirmed exit codes 0 (valid) and 1 (invalid) with human-readable output, matching the automated tests.
 
@@ -79,8 +79,8 @@ No refactor commit was needed — `gofmt -l .` and `go vet ./...` were clean imm
 
 ```
 go test -coverprofile=coverage.out ./...
-ok  	github.com/nduyhai/saola	0.364s	coverage: 84.4% of statements
-ok  	github.com/nduyhai/saola/internal/manifest	0.363s	coverage: 87.1% of statements
+ok  	github.com/saola-ai/saola	0.364s	coverage: 84.4% of statements
+ok  	github.com/saola-ai/saola/internal/manifest	0.363s	coverage: 87.1% of statements
 
 go tool cover -func=coverage.out
 ...

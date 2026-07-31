@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 func testEntries() map[Coordinates]MemoryEntry {

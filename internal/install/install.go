@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nduyhai/saola/internal/archive"
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/archive"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 const defaultBaseDir = ".claude"

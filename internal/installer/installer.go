@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/nduyhai/saola/internal/cache"
-	"github.com/nduyhai/saola/internal/lock"
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/provider"
-	"github.com/nduyhai/saola/internal/resolver"
+	"github.com/saola-ai/saola/internal/cache"
+	"github.com/saola-ai/saola/internal/lock"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/resolver"
 )
 
 // RunOptions configures Run.

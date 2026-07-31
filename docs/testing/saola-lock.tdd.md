@@ -87,7 +87,7 @@ the resolver, exactly as intended.
 
 ```
 go test -coverprofile=coverage.out ./internal/lock/...
-ok  	github.com/nduyhai/saola/internal/lock	0.388s	coverage: 94.7% of statements
+ok  	github.com/saola-ai/saola/internal/lock	0.388s	coverage: 94.7% of statements
 ```
 
 `Generate` at 100%, `Marshal` at 100%, `checksumBundle` at 87.5% — the only gap is the

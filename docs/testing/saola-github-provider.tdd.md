@@ -109,7 +109,7 @@ Scratch harness deleted afterward, not committed.
 
 ```
 go test -coverprofile=coverage.out ./internal/github/...
-ok  	github.com/nduyhai/saola/internal/github	0.903s	coverage: 88.5% of statements
+ok  	github.com/saola-ai/saola/internal/github	0.903s	coverage: 88.5% of statements
 ```
 
 `resolveSourceURL`, `client`, `apiBase`, `codeloadBase`, `Error` (RateLimitError) all at 100%.

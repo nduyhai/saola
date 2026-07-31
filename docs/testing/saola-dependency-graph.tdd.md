@@ -119,7 +119,7 @@ Plus additional CLI scenarios beyond the minimum list: `TestRunGraphJSONFormat`,
 
 ```
 go test -coverprofile=coverage.out ./internal/graph/...
-ok  	github.com/nduyhai/saola/internal/graph	0.367s	coverage: 96.8% of statements
+ok  	github.com/saola-ai/saola/internal/graph	0.367s	coverage: 96.8% of statements
 ```
 
 Every function is at 100% except `less` (66.7% — the `Package` tie-break-by-`Version` branch is

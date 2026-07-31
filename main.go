@@ -7,14 +7,14 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nduyhai/saola/internal/github"
-	"github.com/nduyhai/saola/internal/graph"
-	"github.com/nduyhai/saola/internal/install"
-	"github.com/nduyhai/saola/internal/lock"
-	"github.com/nduyhai/saola/internal/lockinstall"
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/provider"
-	"github.com/nduyhai/saola/internal/verify"
+	"github.com/saola-ai/saola/internal/github"
+	"github.com/saola-ai/saola/internal/graph"
+	"github.com/saola-ai/saola/internal/install"
+	"github.com/saola-ai/saola/internal/lock"
+	"github.com/saola-ai/saola/internal/lockinstall"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/verify"
 )
 
 const usage = "usage: saola manifest validate <path>\n" +

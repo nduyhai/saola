@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nduyhai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/provider"
 )
 
 // rootRequirer names the origin of a root Coordinates, for error messages.

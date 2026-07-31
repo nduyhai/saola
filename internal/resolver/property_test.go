@@ -6,8 +6,8 @@ import (
 	"math/rand"
 	"testing"
 
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/provider"
 )
 
 // buildRandomDAG builds a deterministic random DAG of numNodes packages,

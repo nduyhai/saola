@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 func TestWhyRootWithNoIncomingPaths(t *testing.T) {

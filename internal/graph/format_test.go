@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 func buildOrdered(order []int) *manifest.Manifest {

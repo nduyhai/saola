@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 // typeDirNames lists every known artifact-type subdirectory, in a fixed

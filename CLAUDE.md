@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project state
 
 This repository was bootstrapped from the `go-module` Go template repo. The module is
-`github.com/nduyhai/saola` (Go 1.26), and currently contains only a placeholder `main.go`
+`github.com/saola-ai/saola` (Go 1.26), and currently contains only a placeholder `main.go`
 ("Hello World"). There is no application code, package structure, or tests yet — when adding
 functionality, establish layout conventions as needed rather than assuming any exist.
 

@@ -122,9 +122,9 @@ Scratch harness and temp directories deleted afterward, not committed.
 
 ```
 go test -coverprofile=coverage.out ./internal/cache/... ./internal/installer/... ./internal/lock/...
-ok  	github.com/nduyhai/saola/internal/cache        coverage: 84.2% of statements
-ok  	github.com/nduyhai/saola/internal/installer    coverage: 86.8% of statements
-ok  	github.com/nduyhai/saola/internal/lock         coverage: 95.7% of statements
+ok  	github.com/saola-ai/saola/internal/cache        coverage: 84.2% of statements
+ok  	github.com/saola-ai/saola/internal/installer    coverage: 86.8% of statements
+ok  	github.com/saola-ai/saola/internal/lock         coverage: 95.7% of statements
 ```
 
 All three exceed the 80% target. Remaining gaps are narrow, hard-to-trigger branches (e.g.

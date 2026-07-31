@@ -82,7 +82,7 @@ None needed — `gofmt -l .` and `go vet ./...` were clean throughout.
 
 ```
 go test -coverprofile=coverage.out ./internal/resolver/...
-ok  	github.com/nduyhai/saola/internal/resolver	0.370s	coverage: 97.1% of statements
+ok  	github.com/saola-ai/saola/internal/resolver	0.370s	coverage: 97.1% of statements
 ```
 
 Only `visit` is below 100% (95.7%) — an unreachable-in-practice branch combination, not a real

@@ -15,12 +15,12 @@ import (
 	"io"
 	"os"
 
-	"github.com/nduyhai/saola/internal/archive"
-	"github.com/nduyhai/saola/internal/graph"
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/provider"
-	"github.com/nduyhai/saola/internal/resolver"
-	"github.com/nduyhai/saola/internal/treedigest"
+	"github.com/saola-ai/saola/internal/archive"
+	"github.com/saola-ai/saola/internal/graph"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/resolver"
+	"github.com/saola-ai/saola/internal/treedigest"
 	"gopkg.in/yaml.v3"
 )
 

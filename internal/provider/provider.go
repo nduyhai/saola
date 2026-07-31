@@ -10,7 +10,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 // Coordinates identifies an artifact to resolve, by its package path

@@ -1,4 +1,4 @@
-module github.com/nduyhai/saola
+module github.com/saola-ai/saola
 
 go 1.26.0
 

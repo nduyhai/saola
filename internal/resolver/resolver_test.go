@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nduyhai/saola/internal/manifest"
-	"github.com/nduyhai/saola/internal/provider"
+	"github.com/saola-ai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/provider"
 )
 
 func coord(pkg, version string) provider.Coordinates {

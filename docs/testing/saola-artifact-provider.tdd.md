@@ -64,7 +64,7 @@ None needed — `gofmt -l .` and `go vet ./...` were clean immediately after the
 
 ```
 go test -coverprofile=coverage.out ./internal/provider/...
-ok  	github.com/nduyhai/saola/internal/provider	0.385s	coverage: 100.0% of statements
+ok  	github.com/saola-ai/saola/internal/provider	0.385s	coverage: 100.0% of statements
 ```
 
 100% coverage — every method and branch (found/not-found) of `MemoryProvider` is exercised.

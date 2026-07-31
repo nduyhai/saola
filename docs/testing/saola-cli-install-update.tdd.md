@@ -118,11 +118,11 @@ Confirms the `HTTPFetcher` → `ExtractTarGz` → `Install`/`Prune` pipeline wor
 
 ```
 go test -coverprofile=coverage.out ./...
-ok  	github.com/nduyhai/saola                        0.829s	coverage: 87.1% of statements
-ok  	github.com/nduyhai/saola/internal/archive        0.404s	coverage: 80.9% of statements
-ok  	github.com/nduyhai/saola/internal/github         0.907s	coverage: 88.2% of statements
-ok  	github.com/nduyhai/saola/internal/install        0.450s	coverage: 82.3% of statements
-ok  	github.com/nduyhai/saola/internal/manifest       (cached)	coverage: 87.1% of statements
+ok  	github.com/saola-ai/saola                        0.829s	coverage: 87.1% of statements
+ok  	github.com/saola-ai/saola/internal/archive        0.404s	coverage: 80.9% of statements
+ok  	github.com/saola-ai/saola/internal/github         0.907s	coverage: 88.2% of statements
+ok  	github.com/saola-ai/saola/internal/install        0.450s	coverage: 82.3% of statements
+ok  	github.com/saola-ai/saola/internal/manifest       (cached)	coverage: 87.1% of statements
 
 go tool cover -func=coverage.out
 total: (statements) 85.0%

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/saola-ai/saola/internal/manifest"
 )
 
 func mkArtifactDir(t *testing.T, baseDir, typeDir, name string) {

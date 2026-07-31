@@ -1,7 +1,7 @@
 # saola
 
 [![Go](https://img.shields.io/badge/go-1.26+-blue)](https://go.dev/)
-[![License](https://img.shields.io/github/license/nduyhai/saola)](LICENSE)
+[![License](https://img.shields.io/github/license/saola-ai/saola)](LICENSE)
 
 Saola is a manifest-driven CLI, in the spirit of Maven or Go modules, for declaring and
 installing the Claude Code skills, policies, and rules a project depends on — so a fresh clone
@@ -52,7 +52,7 @@ artifacts:
 ## Installation
 
 ```shell
-go install github.com/nduyhai/saola@latest
+go install github.com/saola-ai/saola@latest
 ```
 
 This builds the `saola` binary into `$(go env GOPATH)/bin` (make sure that directory is on your
