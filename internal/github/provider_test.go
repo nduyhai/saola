@@ -286,3 +286,120 @@ func TestProviderRejectsUnsupportedHost(t *testing.T) {
 		t.Fatal("ResolveVersion() error = nil, want error for unsupported host")
 	}
 }
+
+func TestProviderDownloadBundleAndProvenanceRejectUnsupportedHost(t *testing.T) {
+	p := &Provider{}
+	bad := provider.ResolvedVersion{Package: "gitlab.com/saola-ai/skill-go", Version: "v1.0.0"}
+
+	if _, err := p.DownloadBundle(context.Background(), bad); err == nil {
+		t.Error("DownloadBundle() error = nil, want error for unsupported host")
+	}
+	if _, err := p.Provenance(context.Background(), bad); err == nil {
+		t.Error("Provenance() error = nil, want error for unsupported host")
+	}
+	if _, err := p.FetchManifest(context.Background(), bad); err == nil {
+		t.Error("FetchManifest() error = nil, want error for unsupported host")
+	}
+}
+
+func TestRateLimitErrorMessages(t *testing.T) {
+	resetAt := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name string
+		err  *RateLimitError
+		want string
+	}{
+		{"reset at", &RateLimitError{ResetAt: resetAt}, "resets at"},
+		{"retry after", &RateLimitError{RetryAfter: 2 * time.Minute}, "retry after"},
+		{"neither known", &RateLimitError{}, "rate limit exceeded"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !strings.Contains(tt.err.Error(), tt.want) {
+				t.Errorf("Error() = %q, want it to contain %q", tt.err.Error(), tt.want)
+			}
+		})
+	}
+}
+
+func TestProviderDefaultsWhenFieldsEmpty(t *testing.T) {
+	p := &Provider{}
+	if got := p.apiBase(); got != defaultAPIBaseURL {
+		t.Errorf("apiBase() = %q, want %q", got, defaultAPIBaseURL)
+	}
+	if got := p.codeloadBase(); got != defaultBaseURL {
+		t.Errorf("codeloadBase() = %q, want %q", got, defaultBaseURL)
+	}
+	if p.client() == nil {
+		t.Error("client() = nil, want a default *http.Client")
+	}
+
+	custom := &http.Client{}
+	p2 := &Provider{Client: custom}
+	if p2.client() != custom {
+		t.Error("client() did not return the configured custom client")
+	}
+}
+
+func TestProviderResolveVersionSecondaryRateLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "120")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL}
+	_, err := p.ResolveVersion(context.Background(), provider.Coordinates{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	var rateLimitErr *RateLimitError
+	if !errors.As(err, &rateLimitErr) {
+		t.Fatalf("error = %v (%T), want *RateLimitError", err, err)
+	}
+	if rateLimitErr.RetryAfter != 120*time.Second {
+		t.Errorf("RetryAfter = %v, want 120s", rateLimitErr.RetryAfter)
+	}
+}
+
+func TestProviderFetchManifestUnexpectedStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL}
+	_, err := p.FetchManifest(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0", Digest: "abc"})
+	if err == nil {
+		t.Fatal("FetchManifest() error = nil, want error for 500 response")
+	}
+}
+
+func TestProviderGetReleaseUnexpectedStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL, CodeloadBaseURL: srv.URL}
+	_, err := p.DownloadBundle(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err == nil {
+		t.Fatal("DownloadBundle() error = nil, want error when the release lookup itself fails with a server error")
+	}
+}
+
+func TestProviderDownloadBundleUnexpectedStatus(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/saola-ai/skill-go/releases/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	mux.HandleFunc("GET /saola-ai/skill-go/tar.gz/refs/tags/v2.1.0", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := &Provider{APIBaseURL: srv.URL, CodeloadBaseURL: srv.URL}
+	_, err := p.DownloadBundle(context.Background(), provider.ResolvedVersion{Package: "github.com/saola-ai/skill-go", Version: "v2.1.0"})
+	if err == nil {
+		t.Fatal("DownloadBundle() error = nil, want error for 500 response on the fallback download")
+	}
+}
