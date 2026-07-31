@@ -250,6 +250,34 @@ func TestRunUpdateInstallsAndPrunes(t *testing.T) {
 	}
 }
 
+func TestRunUpdateFailedInstallDoesNotPrune(t *testing.T) {
+	baseDir := t.TempDir()
+	staleDir := filepath.Join(baseDir, "skills", "skill-dead")
+	if err := os.MkdirAll(staleDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	fetcher := &fakeFetcher{
+		bodies: map[string][]byte{
+			"saola-ai/skill-go@v2.1.0": buildTarGz(t, "skill-go-2.1.0", map[string]string{"SKILL.md": "hello"}),
+		},
+		errs: map[string]error{
+			"saola-ai/skill-broken@v1.0.0": errors.New("tag not found"),
+		},
+	}
+	withFetcher(t, fetcher, baseDir)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"update", "internal/install/testdata/install_two.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+	if _, err := os.Stat(staleDir); err != nil {
+		t.Errorf("skill-dead should NOT be pruned after a failed install, stat err = %v", err)
+	}
+}
+
 func TestRunUpdateInvalidManifest(t *testing.T) {
 	fetcher := &fakeFetcher{}
 	withFetcher(t, fetcher, t.TempDir())
