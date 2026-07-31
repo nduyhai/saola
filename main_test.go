@@ -254,3 +254,178 @@ func TestRunUpdateInvalidManifest(t *testing.T) {
 		t.Fatalf("run() = %d, want 1", code)
 	}
 }
+
+const graphManifestYAML = `version: 2
+artifacts:
+  - name: skill-a
+    type: skill
+    package: github.com/x/a
+    version: v1.0.0
+    dependencies:
+      - package: github.com/x/b
+        version: v1.0.0
+  - name: skill-b
+    type: skill
+    package: github.com/x/b
+    version: v1.0.0
+`
+
+const graphConflictManifestYAML = `version: 2
+artifacts:
+  - name: skill-a
+    type: skill
+    package: github.com/x/a
+    version: v1.0.0
+    dependencies:
+      - package: github.com/x/b
+        version: v1.0.0
+  - name: skill-b
+    type: skill
+    package: github.com/x/b
+    version: v1.0.0
+  - name: skill-b-copy
+    type: skill
+    package: github.com/x/b
+    version: v1.0.0
+`
+
+func writeTempManifest(t *testing.T, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "saola.yaml")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	return path
+}
+
+func TestRunGraphExplicitPathText(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"graph", path}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "github.com/x/a@v1.0.0") {
+		t.Errorf("stdout = %q, want it to mention github.com/x/a@v1.0.0", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "-> github.com/x/b@v1.0.0") {
+		t.Errorf("stdout = %q, want it to show a's dependency on b", stdout.String())
+	}
+}
+
+func TestRunGraphJSONFormat(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"graph", "--format", "json", path}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"nodes"`) {
+		t.Errorf("stdout = %q, want valid JSON containing \"nodes\"", stdout.String())
+	}
+}
+
+func TestRunGraphUnknownFormat(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"graph", "--format", "xml", path}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+func TestRunGraphMissingManifestDefaultsToSaolaYaml(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"graph"}, &stdout, &stderr)
+
+	// No ./saola.yaml exists in the test working directory, so this should
+	// hit the file-not-found path (exit 1), proving the default kicked in.
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunGraphMalformedManifest(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"graph", "internal/manifest/testdata/invalid.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunGraphValidationError(t *testing.T) {
+	path := writeTempManifest(t, graphConflictManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"graph", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "duplicate declaration") {
+		t.Errorf("stderr = %q, want it to mention duplicate declaration", stderr.String())
+	}
+}
+
+func TestRunWhyFound(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"why", "github.com/x/b", path}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "declared directly") {
+		t.Errorf("stdout = %q, want it to mention declared directly", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "github.com/x/a@v1.0.0 -> github.com/x/b@v1.0.0") {
+		t.Errorf("stdout = %q, want it to show the path from a to b", stdout.String())
+	}
+}
+
+func TestRunWhyUnknownPackage(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"why", "github.com/x/missing", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunWhyMissingPackageArg(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"why"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+func TestRunWhyMalformedManifest(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"why", "github.com/x/a", "internal/manifest/testdata/invalid.yaml"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunWhyMissingManifestDefaultsToSaolaYaml(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"why", "github.com/x/a"}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
