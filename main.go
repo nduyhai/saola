@@ -33,6 +33,16 @@ const verifyUsage = "usage: saola verify [path-to-saola.yaml]\n" +
 	"or modifies any file. Classifies each artifact as ok, missing,\n" +
 	"modified, unexpected, or lock-mismatch."
 
+const installUsage = "usage: saola install [--frozen] [path-to-saola.yaml]\n" +
+	"\n" +
+	"Installs every artifact declared in the manifest into\n" +
+	".claude/<type>s/<name>/. If a valid, matching saola.lock exists,\n" +
+	"install uses it: fetching by the resolved immutable commit and\n" +
+	"verifying archive and content digests. Otherwise it falls back to\n" +
+	"fetching by tag and recommends running 'saola lock'. --frozen requires\n" +
+	"a valid, matching saola.lock and fails outright if one is missing or\n" +
+	"stale — it never falls back."
+
 const lockUsage = "usage: saola lock [path-to-saola.yaml]\n" +
 	"\n" +
 	"Resolves every artifact declared in the manifest to an immutable commit\n" +
@@ -124,6 +134,10 @@ func runManifest(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	rest := args[1:]
+	if len(rest) > 1 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
 
 	path := manifestPath(rest)
 	m, err := loadManifest(path)
@@ -191,7 +205,17 @@ func printLockInstallResults(stdout io.Writer, results lockinstall.Results) {
 // fetch, printing an actionable recommendation to run `saola lock` — it
 // never silently rewrites the lock itself.
 func runInstall(args []string, stdout, stderr io.Writer) int {
+	for _, a := range args {
+		if a == "--help" {
+			fmt.Fprintln(stdout, installUsage)
+			return 0
+		}
+	}
 	frozen, rest := extractFrozenFlag(args)
+	if len(rest) > 1 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
 
 	path := manifestPath(rest)
 	m, err := loadManifest(path)
@@ -245,6 +269,10 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 }
 
 func runUpdate(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 1 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
 	m, err := loadManifest(manifestPath(args))
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
@@ -290,6 +318,10 @@ func printInstallResults(stdout io.Writer, results install.Results) {
 func runGraph(args []string, stdout, stderr io.Writer) int {
 	format, rest, err := extractFormatFlag(args)
 	if err != nil {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	if len(rest) > 1 {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
@@ -350,8 +382,13 @@ func runWhy(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	pkg := args[0]
+	rest := args[1:]
+	if len(rest) > 1 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
 
-	m, err := loadManifest(manifestPath(args[1:]))
+	m, err := loadManifest(manifestPath(rest))
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
