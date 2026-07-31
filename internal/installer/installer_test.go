@@ -211,6 +211,12 @@ func TestRunReadsExistingLockWithoutResolving(t *testing.T) {
 }
 
 func TestRunSkipsCachedArtifacts(t *testing.T) {
+	// A cache hit only avoids a download in the *fetch* step. When there is
+	// no existing lock, lock.Generate itself must download each bundle
+	// once to compute its checksum, regardless of cache state — so this
+	// scenario requires a pre-existing lock (matching
+	// TestRunReadsExistingLockWithoutResolving) to actually exercise the
+	// cache-skip path with zero downloads.
 	dir := t.TempDir()
 	manifestPath := filepath.Join(dir, "saola.yaml")
 	lockPath := filepath.Join(dir, "saola.lock")
@@ -219,7 +225,23 @@ func TestRunSkipsCachedArtifacts(t *testing.T) {
 	entries := map[provider.Coordinates]provider.MemoryEntry{
 		coord("github.com/saola-ai/skill-go", "v1.0.0"): memEntry("github.com/saola-ai/skill-go", "v1.0.0", "bundle-a"),
 	}
-	tp := &trackingProvider{MemoryProvider: provider.NewMemoryProvider(entries)}
+	basep := provider.NewMemoryProvider(entries)
+
+	resolved, err := resolver.New(basep).Resolve(context.Background(), []provider.Coordinates{coord("github.com/saola-ai/skill-go", "v1.0.0")})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	l, err := lock.Generate(context.Background(), resolved, basep)
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	data, err := l.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	writeFile(t, lockPath, string(data))
+
+	tp := &trackingProvider{MemoryProvider: basep}
 	c := &cache.Cache{Root: t.TempDir()}
 
 	// Pre-populate the cache with the exact bytes the artifact would
@@ -234,7 +256,7 @@ func TestRunSkipsCachedArtifacts(t *testing.T) {
 		t.Fatalf("Run() error = %v, want nil", err)
 	}
 	if tp.downloadCalls != 0 {
-		t.Errorf("downloadCalls = %d, want 0 — the artifact was already cached", tp.downloadCalls)
+		t.Errorf("downloadCalls = %d, want 0 — the artifact was already cached and the lock already existed", tp.downloadCalls)
 	}
 	if len(report.Artifacts) != 1 || report.Artifacts[0].Source != "cache" {
 		t.Errorf("Artifacts = %+v, want one entry with Source=cache", report.Artifacts)
