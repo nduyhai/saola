@@ -30,8 +30,9 @@ type Node struct {
 
 // Graph is a validated, deterministic dependency graph.
 type Graph struct {
-	nodes map[manifest.Dependency]Node
-	order []manifest.Dependency // sorted by (Package, Version); canonical order
+	nodes     map[manifest.Dependency]Node
+	order     []manifest.Dependency    // sorted by (Package, Version); canonical order
+	byPackage map[string]manifest.Dependency
 }
 
 // Nodes returns every node in the graph, sorted by (Package, Version)
@@ -326,6 +327,7 @@ func construct(m *manifest.Manifest, byCoordinate map[manifest.Dependency][]stri
 	sort.Slice(order, func(i, j int) bool { return less(order[i], order[j]) })
 
 	nodes := make(map[manifest.Dependency]Node, len(order))
+	byPackage := make(map[string]manifest.Dependency, len(order))
 	for _, c := range order {
 		nodes[c] = Node{
 			Package:      c.Package,
@@ -333,9 +335,10 @@ func construct(m *manifest.Manifest, byCoordinate map[manifest.Dependency][]stri
 			Name:         nameFor[c],
 			Dependencies: depsFor[c],
 		}
+		byPackage[c.Package] = c
 	}
 
-	return &Graph{nodes: nodes, order: order}
+	return &Graph{nodes: nodes, order: order, byPackage: byPackage}
 }
 
 func dedupe(deps []manifest.Dependency) []manifest.Dependency {

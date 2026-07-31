@@ -197,6 +197,42 @@ func TestBuildRejectsThreeNodeCycle(t *testing.T) {
 	}
 }
 
+func TestErrorMessages(t *testing.T) {
+	dupErr := &DuplicateDeclarationError{Package: "github.com/x/a", Version: "v1.0.0", Names: []string{"a", "a-copy"}}
+	if !containsAll(dupErr.Error(), "github.com/x/a", "v1.0.0", "a", "a-copy") {
+		t.Errorf("DuplicateDeclarationError.Error() = %q, missing expected content", dupErr.Error())
+	}
+
+	conflictErr := &VersionConflictError{Package: "github.com/x/a", Requests: []VersionRequest{{Version: "v1.0.0", RequestedBy: "root:a"}}}
+	if !containsAll(conflictErr.Error(), "github.com/x/a", "v1.0.0", "root:a") {
+		t.Errorf("VersionConflictError.Error() = %q, missing expected content", conflictErr.Error())
+	}
+
+	unknownDepErr := &UnknownDependencyError{Package: "github.com/x/missing", Version: "v1.0.0", RequestedBy: "dependency of a"}
+	if !containsAll(unknownDepErr.Error(), "github.com/x/missing", "v1.0.0", "dependency of a") {
+		t.Errorf("UnknownDependencyError.Error() = %q, missing expected content", unknownDepErr.Error())
+	}
+
+	cycleErr := &CycleError{Path: []string{"github.com/x/a", "github.com/x/b", "github.com/x/a"}}
+	if !containsAll(cycleErr.Error(), "github.com/x/a -> github.com/x/b -> github.com/x/a") {
+		t.Errorf("CycleError.Error() = %q, want it to show the arrow-joined path", cycleErr.Error())
+	}
+
+	unknownPkgErr := &UnknownPackageError{Package: "github.com/x/missing"}
+	if !containsAll(unknownPkgErr.Error(), "github.com/x/missing") {
+		t.Errorf("UnknownPackageError.Error() = %q, missing expected content", unknownPkgErr.Error())
+	}
+}
+
+func containsAll(s string, substrs ...string) bool {
+	for _, sub := range substrs {
+		if !bytesContains(s, sub) {
+			return false
+		}
+	}
+	return true
+}
+
 func TestBuildNodesAreSortedByCoordinate(t *testing.T) {
 	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
 		artifact("z-artifact", "github.com/x/zzz", "v1.0.0"),
