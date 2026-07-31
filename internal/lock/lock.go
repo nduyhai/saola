@@ -55,6 +55,24 @@ type Entry struct {
 	ContentDigest string `yaml:"contentDigest"`
 }
 
+// Validate checks that l's schema version is supported and that its
+// recorded manifest digest matches m's current semantic content. It
+// returns an error describing which check failed, or nil if l is
+// consistent with m. It performs no I/O and never mutates l or m.
+func Validate(m *manifest.Manifest, l *Lock) error {
+	if l.Version != FormatVersion {
+		return fmt.Errorf("unsupported lock version %d (expected %d)", l.Version, FormatVersion)
+	}
+	wantDigest, err := ManifestDigest(m)
+	if err != nil {
+		return err
+	}
+	if l.ManifestDigest != wantDigest {
+		return fmt.Errorf("stale lock: manifest digest %s does not match lock's recorded digest %s (run saola lock)", wantDigest, l.ManifestDigest)
+	}
+	return nil
+}
+
 // ManifestDigest computes a deterministic digest of m's semantic content —
 // artifact identity, type, version, and dependency declarations — from a
 // canonical JSON encoding of the parsed struct, not the raw YAML file

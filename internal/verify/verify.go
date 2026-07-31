@@ -81,16 +81,8 @@ func Run(m *manifest.Manifest, l *lock.Lock, opts Options) (*Result, error) {
 		return nil, fmt.Errorf("dependency graph: %w", err)
 	}
 
-	if l.Version != lock.FormatVersion {
-		return nil, fmt.Errorf("unsupported lock version %d (expected %d)", l.Version, lock.FormatVersion)
-	}
-
-	wantDigest, err := lock.ManifestDigest(m)
-	if err != nil {
+	if err := lock.Validate(m, l); err != nil {
 		return nil, err
-	}
-	if l.ManifestDigest != wantDigest {
-		return nil, fmt.Errorf("stale lock: manifest digest %s does not match lock's recorded digest %s (run saola lock)", wantDigest, l.ManifestDigest)
 	}
 
 	lockByName := make(map[string]lock.Entry, len(l.Artifacts))
