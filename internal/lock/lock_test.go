@@ -1,0 +1,160 @@
+package lock
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+
+	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/nduyhai/saola/internal/provider"
+	"github.com/nduyhai/saola/internal/resolver"
+)
+
+func coord(pkg, version string) provider.Coordinates {
+	return provider.Coordinates{Package: pkg, Version: version}
+}
+
+func dep(pkg, version string) manifest.Dependency {
+	return manifest.Dependency{Package: pkg, Version: version}
+}
+
+func memEntry(pkg, version, bundle string, deps ...manifest.Dependency) provider.MemoryEntry {
+	digest := "sha1:" + version
+	return provider.MemoryEntry{
+		Resolved: provider.ResolvedVersion{Package: pkg, Version: version, Digest: digest},
+		Manifest: provider.ArtifactManifest{Name: pkg, Type: "skill", Version: version, Dependencies: deps},
+		Bundle:   []byte(bundle),
+		Provenance: provider.Provenance{
+			Provider:  "memory",
+			SourceURL: "memory://" + pkg,
+			Digest:    digest,
+		},
+	}
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func TestGenerateRecordsAllFields(t *testing.T) {
+	entries := map[provider.Coordinates]provider.MemoryEntry{
+		coord("host/x/a", "v1.0.0"): memEntry("host/x/a", "v1.0.0", "bundle-a", dep("host/x/b", "v1.0.0")),
+		coord("host/x/b", "v1.0.0"): memEntry("host/x/b", "v1.0.0", "bundle-b"),
+	}
+	p := provider.NewMemoryProvider(entries)
+	resolved, err := resolver.New(p).Resolve(context.Background(), []provider.Coordinates{coord("host/x/a", "v1.0.0")})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v, want nil", err)
+	}
+
+	l, err := Generate(context.Background(), resolved, p)
+	if err != nil {
+		t.Fatalf("Generate() error = %v, want nil", err)
+	}
+
+	if l.LockVersion != FormatVersion {
+		t.Errorf("LockVersion = %d, want %d", l.LockVersion, FormatVersion)
+	}
+	if l.ResolverVersion != resolver.Version {
+		t.Errorf("ResolverVersion = %q, want %q", l.ResolverVersion, resolver.Version)
+	}
+	if len(l.Artifacts) != 2 {
+		t.Fatalf("len(Artifacts) = %d, want 2", len(l.Artifacts))
+	}
+
+	// Dependency-first order: b before a.
+	entryB, entryA := l.Artifacts[0], l.Artifacts[1]
+
+	if entryB.Package != "host/x/b" || entryA.Package != "host/x/a" {
+		t.Fatalf("order = [%s, %s], want [host/x/b, host/x/a]", entryB.Package, entryA.Package)
+	}
+	if entryA.Version != "v1.0.0" {
+		t.Errorf("entryA.Version = %q, want v1.0.0", entryA.Version)
+	}
+	if entryA.Source != "memory://host/x/a" {
+		t.Errorf("entryA.Source = %q, want %q", entryA.Source, "memory://host/x/a")
+	}
+	if entryA.Digest != "sha1:v1.0.0" {
+		t.Errorf("entryA.Digest = %q, want %q", entryA.Digest, "sha1:v1.0.0")
+	}
+	if want := sha256Hex([]byte("bundle-a")); entryA.Checksum != want {
+		t.Errorf("entryA.Checksum = %q, want %q", entryA.Checksum, want)
+	}
+	if len(entryA.Dependencies) != 1 || entryA.Dependencies[0].Package != "host/x/b" {
+		t.Errorf("entryA.Dependencies = %+v, want one dependency on host/x/b", entryA.Dependencies)
+	}
+	if want := sha256Hex([]byte("bundle-b")); entryB.Checksum != want {
+		t.Errorf("entryB.Checksum = %q, want %q", entryB.Checksum, want)
+	}
+}
+
+func buildGraph(name string) map[provider.Coordinates]provider.MemoryEntry {
+	switch name {
+	case "chain":
+		return map[provider.Coordinates]provider.MemoryEntry{
+			coord("host/x/a", "v1.0.0"): memEntry("host/x/a", "v1.0.0", "bundle-a", dep("host/x/b", "v1.0.0")),
+			coord("host/x/b", "v1.0.0"): memEntry("host/x/b", "v1.0.0", "bundle-b", dep("host/x/c", "v1.0.0")),
+			coord("host/x/c", "v1.0.0"): memEntry("host/x/c", "v1.0.0", "bundle-c"),
+		}
+	case "diamond":
+		return map[provider.Coordinates]provider.MemoryEntry{
+			coord("host/x/a", "v1.0.0"): memEntry("host/x/a", "v1.0.0", "bundle-a", dep("host/x/b", "v1.0.0"), dep("host/x/c", "v1.0.0")),
+			coord("host/x/b", "v1.0.0"): memEntry("host/x/b", "v1.0.0", "bundle-b", dep("host/x/d", "v1.0.0")),
+			coord("host/x/c", "v1.0.0"): memEntry("host/x/c", "v1.0.0", "bundle-c", dep("host/x/d", "v1.0.0")),
+			coord("host/x/d", "v1.0.0"): memEntry("host/x/d", "v1.0.0", "bundle-d"),
+		}
+	default: // "multi-root"
+		return map[provider.Coordinates]provider.MemoryEntry{
+			coord("host/x/a", "v1.0.0"): memEntry("host/x/a", "v1.0.0", "bundle-a"),
+			coord("host/x/b", "v1.0.0"): memEntry("host/x/b", "v1.0.0", "bundle-b"),
+		}
+	}
+}
+
+func rootsFor(name string, entries map[provider.Coordinates]provider.MemoryEntry) []provider.Coordinates {
+	switch name {
+	case "multi-root":
+		return []provider.Coordinates{coord("host/x/a", "v1.0.0"), coord("host/x/b", "v1.0.0")}
+	default:
+		return []provider.Coordinates{coord("host/x/a", "v1.0.0")}
+	}
+}
+
+func TestMarshalByteIdenticalAcrossRepeatedGeneration(t *testing.T) {
+	for _, name := range []string{"chain", "diamond", "multi-root"} {
+		name := name
+		t.Run(name, func(t *testing.T) {
+			entries := buildGraph(name)
+			roots := rootsFor(name, entries)
+
+			gen := func() []byte {
+				p := provider.NewMemoryProvider(entries)
+				resolved, err := resolver.New(p).Resolve(context.Background(), roots)
+				if err != nil {
+					t.Fatalf("Resolve() error = %v, want nil", err)
+				}
+				l, err := Generate(context.Background(), resolved, p)
+				if err != nil {
+					t.Fatalf("Generate() error = %v, want nil", err)
+				}
+				b, err := l.Marshal()
+				if err != nil {
+					t.Fatalf("Marshal() error = %v, want nil", err)
+				}
+				return b
+			}
+
+			first := gen()
+			second := gen()
+			if !bytes.Equal(first, second) {
+				t.Errorf("Marshal() output differs across repeated generation:\nfirst:\n%s\nsecond:\n%s", first, second)
+			}
+			if len(first) == 0 {
+				t.Error("Marshal() output is empty")
+			}
+		})
+	}
+}
