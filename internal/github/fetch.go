@@ -11,6 +11,12 @@ import (
 
 const defaultBaseURL = "https://codeload.github.com"
 
+// codeloadTarballURL builds a codeload tag-tarball URL, shared by
+// HTTPFetcher and Provider's codeload fallback path.
+func codeloadTarballURL(base, owner, repo, ref string) string {
+	return fmt.Sprintf("%s/%s/%s/tar.gz/refs/tags/%s", base, owner, repo, ref)
+}
+
 // Fetcher retrieves the tarball for a repository pinned to a tag.
 type Fetcher interface {
 	Fetch(ctx context.Context, owner, repo, ref string) (io.ReadCloser, error)
@@ -35,7 +41,7 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, owner, repo, ref string) (io.Re
 	if base == "" {
 		base = defaultBaseURL
 	}
-	url := fmt.Sprintf("%s/%s/%s/tar.gz/refs/tags/%s", base, owner, repo, ref)
+	url := codeloadTarballURL(base, owner, repo, ref)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

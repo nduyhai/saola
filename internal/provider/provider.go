@@ -35,10 +35,10 @@ type ResolvedVersion struct {
 // the artifact's own repository, analogous to Go's "$module/@v/$version.mod"
 // proxy endpoint. It is distinct from the consuming project's saola.yaml.
 type ArtifactManifest struct {
-	Name         string
-	Type         string
-	Version      string
-	Dependencies []manifest.Dependency
+	Name         string                `yaml:"name"`
+	Type         string                `yaml:"type"`
+	Version      string                `yaml:"version"`
+	Dependencies []manifest.Dependency `yaml:"dependencies,omitempty"`
 }
 
 // Provenance records where and how an artifact was obtained, for audit.
