@@ -1,7 +1,9 @@
 package installer
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/nduyhai/saola/internal/cache"
 	"github.com/nduyhai/saola/internal/lock"
+	"github.com/nduyhai/saola/internal/manifest"
 	"github.com/nduyhai/saola/internal/provider"
 	"github.com/nduyhai/saola/internal/resolver"
 )
@@ -21,18 +24,52 @@ func coord(pkg, version string) provider.Coordinates {
 	return provider.Coordinates{Package: pkg, Version: version}
 }
 
-func memEntry(pkg, version, bundle string) provider.MemoryEntry {
+// buildTarGz builds a minimal gzip-compressed tarball wrapping content
+// under "bundle/", mirroring the wrapping top-level directory every real
+// codeload tarball has, so lock.Generate's content-digest extraction
+// succeeds against it.
+func buildTarGz(t *testing.T, content string) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	hdr := &tar.Header{Name: "bundle/f.txt", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(content))}
+	if err := tw.WriteHeader(hdr); err != nil {
+		t.Fatalf("WriteHeader: %v", err)
+	}
+	if _, err := tw.Write([]byte(content)); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar Close: %v", err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip Close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func memEntry(pkg, version string, bundle []byte) provider.MemoryEntry {
 	digest := "sha1:" + version
 	return provider.MemoryEntry{
 		Resolved: provider.ResolvedVersion{Package: pkg, Version: version, Digest: digest},
 		Manifest: provider.ArtifactManifest{Name: pkg, Type: "skill", Version: version},
-		Bundle:   []byte(bundle),
+		Bundle:   bundle,
 		Provenance: provider.Provenance{
 			Provider:  "memory",
 			SourceURL: "memory://" + pkg,
 			Digest:    digest,
 		},
 	}
+}
+
+func specManifest(specs ...struct{ name, pkg, version string }) *manifest.Manifest {
+	m := &manifest.Manifest{Version: 2}
+	for _, s := range specs {
+		m.Artifacts = append(m.Artifacts, manifest.Artifact{Name: s.name, Type: "skill", Package: s.pkg, Version: s.version})
+	}
+	return m
 }
 
 func sha256Checksum(data []byte) string {
@@ -113,8 +150,9 @@ func TestRunFreshResolveAndWritesLock(t *testing.T) {
 	lockPath := filepath.Join(dir, "saola.lock")
 	writeFile(t, manifestPath, singleArtifactManifest)
 
+	bundle := buildTarGz(t, "bundle-a")
 	entries := map[provider.Coordinates]provider.MemoryEntry{
-		coord("github.com/saola-ai/skill-go", "v1.0.0"): memEntry("github.com/saola-ai/skill-go", "v1.0.0", "bundle-a"),
+		coord("github.com/saola-ai/skill-go", "v1.0.0"): memEntry("github.com/saola-ai/skill-go", "v1.0.0", bundle),
 	}
 	p := provider.NewMemoryProvider(entries)
 	c := &cache.Cache{Root: t.TempDir()}
@@ -140,7 +178,7 @@ func TestRunFreshResolveAndWritesLock(t *testing.T) {
 		t.Errorf("saola.lock was not written: %v", err)
 	}
 
-	checksum := sha256Checksum([]byte("bundle-a"))
+	checksum := sha256Checksum(bundle)
 	has, err := c.Has(checksum)
 	if err != nil {
 		t.Fatalf("Has() error = %v", err)
@@ -149,9 +187,9 @@ func TestRunFreshResolveAndWritesLock(t *testing.T) {
 		t.Error("Has() = false, want the fetched artifact to be cached")
 	}
 
-	// The cache stores the exact bundle bytes — no extraction happened.
-	// ("bundle-a" isn't valid gzip; if Run had tried to extract it, this
-	// would already have failed above with a gzip-format error.)
+	// The cache stores the exact raw bundle bytes — no extraction happens
+	// as part of caching, only as part of lock.Generate's own content-digest
+	// computation (which uses a separate scratch directory).
 	rc, err := c.Open(checksum)
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
@@ -161,8 +199,8 @@ func TestRunFreshResolveAndWritesLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadAll() error = %v", err)
 	}
-	if string(got) != "bundle-a" {
-		t.Errorf("cached content = %q, want %q", got, "bundle-a")
+	if !bytes.Equal(got, bundle) {
+		t.Errorf("cached content differs from the original bundle bytes")
 	}
 }
 
@@ -173,16 +211,17 @@ func TestRunReadsExistingLockWithoutResolving(t *testing.T) {
 	writeFile(t, manifestPath, singleArtifactManifest)
 
 	entries := map[provider.Coordinates]provider.MemoryEntry{
-		coord("github.com/saola-ai/skill-go", "v1.0.0"): memEntry("github.com/saola-ai/skill-go", "v1.0.0", "bundle-a"),
+		coord("github.com/saola-ai/skill-go", "v1.0.0"): memEntry("github.com/saola-ai/skill-go", "v1.0.0", buildTarGz(t, "bundle-a")),
 	}
 	basep := provider.NewMemoryProvider(entries)
+	m := specManifest(struct{ name, pkg, version string }{"skill-go", "github.com/saola-ai/skill-go", "v1.0.0"})
 
 	// Pre-generate and write the lock using the plain provider.
 	resolved, err := resolver.New(basep).Resolve(context.Background(), []provider.Coordinates{coord("github.com/saola-ai/skill-go", "v1.0.0")})
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
 	}
-	l, err := lock.Generate(context.Background(), resolved, basep)
+	l, err := lock.Generate(context.Background(), m, resolved, basep)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -222,16 +261,18 @@ func TestRunSkipsCachedArtifacts(t *testing.T) {
 	lockPath := filepath.Join(dir, "saola.lock")
 	writeFile(t, manifestPath, singleArtifactManifest)
 
+	bundle := buildTarGz(t, "bundle-a")
 	entries := map[provider.Coordinates]provider.MemoryEntry{
-		coord("github.com/saola-ai/skill-go", "v1.0.0"): memEntry("github.com/saola-ai/skill-go", "v1.0.0", "bundle-a"),
+		coord("github.com/saola-ai/skill-go", "v1.0.0"): memEntry("github.com/saola-ai/skill-go", "v1.0.0", bundle),
 	}
 	basep := provider.NewMemoryProvider(entries)
+	m := specManifest(struct{ name, pkg, version string }{"skill-go", "github.com/saola-ai/skill-go", "v1.0.0"})
 
 	resolved, err := resolver.New(basep).Resolve(context.Background(), []provider.Coordinates{coord("github.com/saola-ai/skill-go", "v1.0.0")})
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
 	}
-	l, err := lock.Generate(context.Background(), resolved, basep)
+	l, err := lock.Generate(context.Background(), m, resolved, basep)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -246,8 +287,8 @@ func TestRunSkipsCachedArtifacts(t *testing.T) {
 
 	// Pre-populate the cache with the exact bytes the artifact would
 	// otherwise be fetched as.
-	checksum := sha256Checksum([]byte("bundle-a"))
-	if err := c.Put(checksum, bytes.NewReader([]byte("bundle-a"))); err != nil {
+	checksum := sha256Checksum(bundle)
+	if err := c.Put(checksum, bytes.NewReader(bundle)); err != nil {
 		t.Fatalf("cache setup Put() error = %v", err)
 	}
 
@@ -270,10 +311,14 @@ func TestRunContinuesPastFailureAndReportsError(t *testing.T) {
 	writeFile(t, manifestPath, twoArtifactManifest)
 
 	entries := map[provider.Coordinates]provider.MemoryEntry{
-		coord("github.com/saola-ai/skill-go", "v1.0.0"):     memEntry("github.com/saola-ai/skill-go", "v1.0.0", "bundle-a"),
-		coord("github.com/saola-ai/skill-broken", "v1.0.0"): memEntry("github.com/saola-ai/skill-broken", "v1.0.0", "bundle-b"),
+		coord("github.com/saola-ai/skill-go", "v1.0.0"):     memEntry("github.com/saola-ai/skill-go", "v1.0.0", buildTarGz(t, "bundle-a")),
+		coord("github.com/saola-ai/skill-broken", "v1.0.0"): memEntry("github.com/saola-ai/skill-broken", "v1.0.0", buildTarGz(t, "bundle-b")),
 	}
 	basep := provider.NewMemoryProvider(entries)
+	m := specManifest(
+		struct{ name, pkg, version string }{"skill-go", "github.com/saola-ai/skill-go", "v1.0.0"},
+		struct{ name, pkg, version string }{"skill-broken", "github.com/saola-ai/skill-broken", "v1.0.0"},
+	)
 
 	resolved, err := resolver.New(basep).Resolve(context.Background(), []provider.Coordinates{
 		coord("github.com/saola-ai/skill-go", "v1.0.0"),
@@ -282,7 +327,7 @@ func TestRunContinuesPastFailureAndReportsError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
 	}
-	l, err := lock.Generate(context.Background(), resolved, basep)
+	l, err := lock.Generate(context.Background(), m, resolved, basep)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}

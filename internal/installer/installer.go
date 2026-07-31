@@ -131,7 +131,7 @@ func resolveOrReadLock(ctx context.Context, m *manifest.Manifest, opts RunOption
 		return nil, "", fmt.Errorf("resolve dependency graph: %w", err)
 	}
 
-	l, err := lock.Generate(ctx, resolved, opts.Provider)
+	l, err := lock.Generate(ctx, m, resolved, opts.Provider)
 	if err != nil {
 		return nil, "", fmt.Errorf("generate lock: %w", err)
 	}
@@ -149,9 +149,9 @@ func resolveOrReadLock(ctx context.Context, m *manifest.Manifest, opts RunOption
 
 // installArtifact fetches (or reuses from cache) a single locked artifact.
 func installArtifact(ctx context.Context, opts RunOptions, entry lock.Entry) ArtifactReport {
-	report := ArtifactReport{Package: entry.Package, Version: entry.Version, Checksum: entry.Checksum}
+	report := ArtifactReport{Package: entry.Package, Version: entry.Version, Checksum: entry.ArchiveDigest}
 
-	has, err := opts.Cache.Has(entry.Checksum)
+	has, err := opts.Cache.Has(entry.ArchiveDigest)
 	if err != nil {
 		report.Err = fmt.Errorf("check cache: %w", err)
 		return report
@@ -161,7 +161,7 @@ func installArtifact(ctx context.Context, opts RunOptions, entry lock.Entry) Art
 		return report
 	}
 
-	resolved := provider.ResolvedVersion{Package: entry.Package, Version: entry.Version, Digest: entry.Digest}
+	resolved := provider.ResolvedVersion{Package: entry.Package, Version: entry.Version, Digest: entry.Commit}
 	rc, err := opts.Provider.DownloadBundle(ctx, resolved)
 	if err != nil {
 		report.Err = fmt.Errorf("download: %w", err)
@@ -169,7 +169,7 @@ func installArtifact(ctx context.Context, opts RunOptions, entry lock.Entry) Art
 	}
 	defer rc.Close()
 
-	if err := opts.Cache.Put(entry.Checksum, rc); err != nil {
+	if err := opts.Cache.Put(entry.ArchiveDigest, rc); err != nil {
 		report.Err = fmt.Errorf("cache: %w", err)
 		return report
 	}
