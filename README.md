@@ -66,18 +66,31 @@ identically for any command in this doc; it's what this repo's own tests and CI 
 
 ```shell
 saola manifest validate <path-to-saola.yaml>
-saola install [path-to-saola.yaml]   # defaults to ./saola.yaml
-saola update  [path-to-saola.yaml]   # defaults to ./saola.yaml
+saola install [--frozen] [path-to-saola.yaml]   # defaults to ./saola.yaml
+saola update  [path-to-saola.yaml]                # defaults to ./saola.yaml
+saola lock    [path-to-saola.yaml]                # defaults to ./saola.yaml
+saola verify  [path-to-saola.yaml]                 # defaults to ./saola.yaml
 ```
 
-- `manifest validate` — parses and validates a manifest, printing each declared artifact on
-  success (exit `0`), or the full list of validation errors on failure (exit `1`).
-- `install` — fetches every declared artifact's GitHub tag and extracts it into
-  `.claude/<type>s/<name>/` (e.g. `.claude/skills/skill-go/`). One artifact failing to fetch
-  doesn't stop the others; the command exits `1` if any artifact failed, printing every
-  per-artifact outcome.
-- `update` — does everything `install` does, and additionally removes any locally-installed
-  artifact directory that is no longer declared in the manifest.
+- `manifest validate` — parses and validates a manifest's schema **and** its dependency-graph
+  integrity (the same checks `saola graph` performs), printing each declared artifact on success
+  (exit `0`), or the full list of validation errors on failure (exit `1`).
+- `install` — if a valid, matching `saola.lock` exists, installs by resolving each artifact to
+  its locked immutable commit and verifying archive/content digests; otherwise falls back to
+  fetching by tag (today's original behavior) and prints a recommendation to run `saola lock`.
+  Either way, artifacts land in `.claude/<type>s/<name>/` (e.g. `.claude/skills/skill-go/`). One
+  artifact failing to fetch doesn't stop the others; the command exits `1` if any artifact
+  failed. `--frozen` requires a valid, matching `saola.lock` and fails outright — no fallback —
+  if one is missing or stale.
+- `update` — does everything `install` does (tag-based only; not yet lock-aware), and — only if
+  every artifact installed successfully — additionally removes any locally-installed artifact
+  directory that is no longer declared in the manifest. A failed install never triggers pruning.
+- `lock` — resolves every artifact to an immutable commit SHA, downloads and digests its bundle,
+  and writes a deterministic `saola.lock` next to the manifest. See
+  [Reproducible installs](#reproducible-installs-saola-lock-saola-verify) below.
+- `verify` — checks the manifest, its dependency graph, and `saola.lock` are internally
+  consistent, and that installed content matches what was locked — without ever fetching,
+  downloading, or modifying anything.
 
 **Overwrite semantics**: `.claude/skills/`, `.claude/policies/`, and `.claude/rules/` are
 saola-managed directories, the same mental model as `node_modules/` or `vendor/`. Re-running
@@ -139,6 +152,79 @@ that reaches it.
 Saola does not yet discover dependencies from a downloaded artifact's own content. A dependency
 that isn't also a top-level artifact in the manifest fails validation rather than being resolved
 remotely; see ADR-0002.
+
+## Reproducible installs (`saola lock`, `saola verify`)
+
+```shell
+saola lock   [path-to-saola.yaml]   # defaults to ./saola.yaml
+saola verify [path-to-saola.yaml]   # defaults to ./saola.yaml
+```
+
+A Git tag is a mutable pointer — its owner can move or force-replace it at any time. `saola lock`
+closes that gap by pinning every declared artifact to an **immutable commit SHA**, and recording
+two independent cryptographic digests:
+
+| Term | What it is |
+|---|---|
+| **Tag** | A mutable, human-chosen ref (e.g. `v2.1.0`) — what the manifest declares |
+| **Commit SHA** | The immutable 40-character identifier the tag resolved to at lock time |
+| **Archive digest** | SHA-256 of the raw downloaded bundle bytes, before extraction |
+| **Content digest** | SHA-256 of the bundle's *extracted* file tree, computed once at lock time |
+
+`saola.lock` (written next to the manifest, `<manifest-dir>/saola.lock`) looks like:
+
+```yaml
+version: 1
+manifestDigest: sha256:<hex>
+artifacts:
+  - name: skill-go
+    type: skill
+    package: github.com/saola-ai/skill-go
+    version: v2.1.0
+    commit: <40-character commit SHA>
+    archiveDigest: sha256:<hex>
+    contentDigest: sha256:<hex>
+```
+
+`manifestDigest` is a hash of the manifest's *semantic* content (artifact identity, type,
+version, dependencies) — reformatting the YAML, reordering comments, or fixing whitespace never
+invalidates the lock; changing what any artifact actually declares always does.
+
+`saola lock` validates the dependency graph first (no network call happens if the manifest itself
+is invalid), never overwrites an existing `saola.lock` if any artifact fails to resolve or
+digest, and writes atomically (temp file + rename in the lock's own directory).
+
+`saola verify` re-derives everything from disk — the manifest, the lock, and whatever is
+currently installed — without ever fetching, downloading, or writing anything. Each declared
+artifact is classified as exactly one of:
+
+| Status | Meaning |
+|---|---|
+| `ok` | Installed content matches the lock exactly |
+| `missing` | No installed directory found for this artifact |
+| `modified` | Installed content's digest no longer matches the lock |
+| `unexpected` | A lock entry has no corresponding manifest artifact |
+| `lock-mismatch` | No lock entry for this artifact, or its package/type/version don't match, or a commit/digest field is malformed |
+
+Exit codes: `0` everything verified, `1` an integrity/consistency failure was found, `2` invalid
+usage.
+
+`saola install --frozen` requires a valid, matching `saola.lock` — it refuses outright (no
+fallback) if one is missing or stale — fetches every artifact by its resolved **commit**, not the
+tag, verifies both digests, and never modifies the lock file itself. Plain `saola install`
+(no `--frozen`) uses the same lock-driven path automatically whenever a valid lock exists,
+falling back to the original tag-based fetch — with a printed recommendation to run
+`saola lock` — only when it doesn't.
+
+**What this provides, and what it doesn't**: SHA-256 digests give you **cryptographic
+integrity** — proof that installed bytes match what a prior `saola lock` run recorded. They do
+**not** provide **publisher authenticity** — nothing here verifies *who* produced a given commit
+or archive. There is no signature verification of any kind in this milestone.
+
+**Known limitations, stated explicitly**: no local cache (each install fetches directly into
+`.claude/`); no private-repo authentication; no version-range resolution; no protection against
+archive bombs or unbounded extraction (a pre-existing gap, not introduced here); `saola update`'s
+fetch mechanism is not yet lock-aware (only `install` is).
 
 ## Development
 
