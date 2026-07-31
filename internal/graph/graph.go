@@ -31,7 +31,7 @@ type Node struct {
 // Graph is a validated, deterministic dependency graph.
 type Graph struct {
 	nodes     map[manifest.Dependency]Node
-	order     []manifest.Dependency    // sorted by (Package, Version); canonical order
+	order     []manifest.Dependency // sorted by (Package, Version); canonical order
 	byPackage map[string]manifest.Dependency
 }
 
