@@ -1,0 +1,14 @@
+version: 1
+artifacts:
+  - name: skill-go
+    type: skill
+    repo: saola-ai/skill-go
+    version: v2.1.0
+  - name: policy-security
+    type: policy
+    repo: saola-ai/policy-security
+    version: v1.0.0
+  - name: workflow-review
+    type: rule
+    repo: saola-ai/workflow-review
+    version: v3.2.0
