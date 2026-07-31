@@ -113,19 +113,26 @@ func manifestPath(args []string) string {
 	return "saola.yaml"
 }
 
+// runManifest implements `saola manifest validate [path]`. It validates
+// both the manifest schema and its dependency-graph integrity (duplicate
+// declarations, version conflicts, unknown dependencies, cycles) — the
+// same checks `saola graph`/`saola why` perform. The manifest path
+// defaults to ./saola.yaml when omitted.
 func runManifest(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "validate" {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	args = args[1:]
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, usage)
-		return 2
+	rest := args[1:]
+
+	path := manifestPath(rest)
+	m, err := loadManifest(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
 	}
 
-	m, err := loadManifest(args[0])
-	if err != nil {
+	if _, err := graph.Build(m); err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
