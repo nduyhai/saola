@@ -13,6 +13,7 @@ import (
 	"github.com/nduyhai/saola/internal/lock"
 	"github.com/nduyhai/saola/internal/manifest"
 	"github.com/nduyhai/saola/internal/provider"
+	"github.com/nduyhai/saola/internal/verify"
 )
 
 const usage = "usage: saola manifest validate <path>\n" +
@@ -20,7 +21,16 @@ const usage = "usage: saola manifest validate <path>\n" +
 	"       saola update [path-to-saola.yaml]\n" +
 	"       saola graph [--format text|json] [path-to-saola.yaml]\n" +
 	"       saola why <package> [path-to-saola.yaml]\n" +
-	"       saola lock [path-to-saola.yaml]"
+	"       saola lock [path-to-saola.yaml]\n" +
+	"       saola verify [path-to-saola.yaml]"
+
+const verifyUsage = "usage: saola verify [path-to-saola.yaml]\n" +
+	"\n" +
+	"Verifies the manifest, its dependency graph, and saola.lock are\n" +
+	"internally consistent, and that each declared artifact's installed\n" +
+	"content matches its locked content digest. Never fetches, downloads,\n" +
+	"or modifies any file. Classifies each artifact as ok, missing,\n" +
+	"modified, unexpected, or lock-mismatch."
 
 const lockUsage = "usage: saola lock [path-to-saola.yaml]\n" +
 	"\n" +
@@ -67,6 +77,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runWhy(args[1:], stdout, stderr)
 	case "lock":
 		return runLock(args[1:], stdout, stderr)
+	case "verify":
+		return runVerify(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s\n", args[0], usage)
 		return 2
@@ -360,4 +372,60 @@ func writeLockAtomic(path string, data []byte) error {
 		return fmt.Errorf("place lock file: %w", err)
 	}
 	return nil
+}
+
+// runVerify implements `saola verify [path]`. It never fetches, downloads,
+// or modifies any file — it only reads the manifest, saola.lock, and
+// already-installed artifact directories.
+func runVerify(args []string, stdout, stderr io.Writer) int {
+	for _, a := range args {
+		if a == "--help" {
+			fmt.Fprintln(stdout, verifyUsage)
+			return 0
+		}
+	}
+	if len(args) > 1 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+
+	path := manifestPath(args)
+	m, err := loadManifest(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	lockPath := defaultLockPath(path)
+	f, err := os.Open(lockPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	defer f.Close()
+
+	l, err := lock.Parse(f)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	result, err := verify.Run(m, l, verify.Options{BaseDir: installBaseDir})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	for _, a := range result.Artifacts {
+		if a.Detail == "" {
+			fmt.Fprintf(stdout, "  - %s (%s@%s): %s\n", a.Name, a.Package, a.Version, a.Status)
+		} else {
+			fmt.Fprintf(stdout, "  - %s (%s@%s): %s — %s\n", a.Name, a.Package, a.Version, a.Status, a.Detail)
+		}
+	}
+
+	if !result.OK() {
+		return 1
+	}
+	return 0
 }
