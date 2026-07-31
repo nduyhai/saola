@@ -208,3 +208,49 @@ func TestGeneratePropagatesChecksumError(t *testing.T) {
 		t.Errorf("error = %q, want it to mention host/x/a", err.Error())
 	}
 }
+
+func TestParseRoundTripsWithMarshal(t *testing.T) {
+	entries := map[provider.Coordinates]provider.MemoryEntry{
+		coord("host/x/a", "v1.0.0"): memEntry("host/x/a", "v1.0.0", "bundle-a", dep("host/x/b", "v1.0.0")),
+		coord("host/x/b", "v1.0.0"): memEntry("host/x/b", "v1.0.0", "bundle-b"),
+	}
+	p := provider.NewMemoryProvider(entries)
+	resolved, err := resolver.New(p).Resolve(context.Background(), []provider.Coordinates{coord("host/x/a", "v1.0.0")})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v, want nil", err)
+	}
+	original, err := Generate(context.Background(), resolved, p)
+	if err != nil {
+		t.Fatalf("Generate() error = %v, want nil", err)
+	}
+
+	data, err := original.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal() error = %v, want nil", err)
+	}
+
+	parsed, err := Parse(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("Parse() error = %v, want nil", err)
+	}
+
+	if parsed.LockVersion != original.LockVersion || parsed.ResolverVersion != original.ResolverVersion {
+		t.Errorf("parsed top-level fields = %+v, want to match original %+v", parsed, original)
+	}
+	if len(parsed.Artifacts) != len(original.Artifacts) {
+		t.Fatalf("len(parsed.Artifacts) = %d, want %d", len(parsed.Artifacts), len(original.Artifacts))
+	}
+	for i := range original.Artifacts {
+		o, pa := original.Artifacts[i], parsed.Artifacts[i]
+		if o.Package != pa.Package || o.Version != pa.Version || o.Source != pa.Source || o.Digest != pa.Digest || o.Checksum != pa.Checksum {
+			t.Errorf("Artifacts[%d] = %+v, want %+v", i, pa, o)
+		}
+	}
+}
+
+func TestParseMalformedYAML(t *testing.T) {
+	_, err := Parse(strings.NewReader("artifacts: [this is not: valid: yaml"))
+	if err == nil {
+		t.Fatal("Parse() error = nil, want error for malformed YAML")
+	}
+}
