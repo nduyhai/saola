@@ -102,3 +102,12 @@ func checksumBundle(ctx context.Context, p provider.ArtifactProvider, resolved p
 func (l *Lock) Marshal() ([]byte, error) {
 	return yaml.Marshal(l)
 }
+
+// Parse decodes a saola.lock file from r.
+func Parse(r io.Reader) (*Lock, error) {
+	var l Lock
+	if err := yaml.NewDecoder(r).Decode(&l); err != nil {
+		return nil, fmt.Errorf("parse lock: %w", err)
+	}
+	return &l, nil
+}
