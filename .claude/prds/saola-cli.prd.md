@@ -74,6 +74,7 @@ propagate that change to everyone else via `saola update`**.
 | 2 | `saola install` | A developer can run one command on a fresh clone and get every declared artifact locally | complete | [docs/testing/saola-cli-install-update.tdd.md](../../docs/testing/saola-cli-install-update.tdd.md) |
 | 3 | `saola update` | A developer can re-run one command to sync local artifacts to a changed manifest | complete | [docs/testing/saola-cli-install-update.tdd.md](../../docs/testing/saola-cli-install-update.tdd.md) |
 | 4 | Manifest schema v2 (package coordinates, exact semver, direct dependencies) | A developer can declare an artifact's own direct dependencies in the manifest, with stricter validation on package identity and version format | complete | [docs/testing/saola-manifest-v2.tdd.md](../../docs/testing/saola-manifest-v2.tdd.md) |
+| 5 | Dependency graph validation + `saola graph`/`saola why` | A developer can inspect the full dependency structure and trace why a package is present, with duplicate/conflict/cycle/unknown-dependency authoring mistakes caught locally before any install | complete | [docs/testing/saola-dependency-graph.tdd.md](../../docs/testing/saola-dependency-graph.tdd.md) |
 
 ## Open Questions
 - [x] What exact fields does the manifest need (artifact name, GitHub repo, version, artifact
