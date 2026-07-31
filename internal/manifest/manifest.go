@@ -35,6 +35,12 @@ var semverRe = regexp.MustCompile(
 		`(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$`,
 )
 
+// nameRe restricts Artifact.Name to a safe charset. Name is later used as
+// a filesystem path segment (internal/install.TargetDir), so this
+// whitelist — no path separators, no leading dot/dash — is what prevents
+// a value like ".." or "../evil" from ever reaching a path.Join call.
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
 // Manifest is the parsed contents of a saola.yaml file.
 type Manifest struct {
 	Version   int        `yaml:"version"`
@@ -98,6 +104,8 @@ func (a Artifact) validate(index int) []error {
 
 	if a.Name == "" {
 		errs = append(errs, fmt.Errorf("artifact[%d]: name is required", index))
+	} else if !nameRe.MatchString(a.Name) {
+		errs = append(errs, fmt.Errorf("artifact[%d]: name %q must start with a letter or digit and contain only letters, digits, \".\", \"_\", or \"-\" (no path separators)", index, a.Name))
 	}
 	if !validArtifactTypes[a.Type] {
 		errs = append(errs, fmt.Errorf("artifact[%d] (%s): invalid type %q (want skill, policy, or rule)", index, a.label(), a.Type))

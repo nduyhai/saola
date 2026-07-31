@@ -61,8 +61,11 @@ type Options struct {
 }
 
 // TargetDir returns the directory an artifact is installed into, given a
-// base directory (e.g. ".claude").
-func TargetDir(baseDir string, a manifest.Artifact) string {
+// base directory (e.g. ".claude"). It rejects any Artifact.Name that would
+// resolve outside the type subdirectory (e.g. "..", "../evil") — defense
+// in depth alongside Manifest.Validate()'s own Name charset check, since
+// Install does not assume its caller validated.
+func TargetDir(baseDir string, a manifest.Artifact) (string, error) {
 	if baseDir == "" {
 		baseDir = defaultBaseDir
 	}
@@ -72,7 +75,20 @@ func TargetDir(baseDir string, a manifest.Artifact) string {
 		// unknown types, but Install does not assume its caller validated.
 		dir = a.Type + "s"
 	}
-	return filepath.Join(baseDir, dir, a.Name)
+	typeDir := filepath.Join(baseDir, dir)
+	return safeJoin(typeDir, a.Name)
+}
+
+// safeJoin joins destDir and name, returning an error if the resulting
+// path would escape destDir. Mirrors internal/archive's safeJoin, which
+// guards the tarball-extraction side of the same concern.
+func safeJoin(destDir, name string) (string, error) {
+	target := filepath.Join(destDir, name)
+	cleanDest := filepath.Clean(destDir)
+	if target != cleanDest && !strings.HasPrefix(target, cleanDest+string(os.PathSeparator)) {
+		return "", fmt.Errorf("artifact name %q would install outside %s", name, destDir)
+	}
+	return target, nil
 }
 
 // Install fetches and extracts every artifact declared in m. A single
@@ -104,7 +120,10 @@ func installOne(ctx context.Context, f Fetcher, baseDir string, a manifest.Artif
 	}
 	defer body.Close()
 
-	dir := TargetDir(baseDir, a)
+	dir, err := TargetDir(baseDir, a)
+	if err != nil {
+		return err
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("remove existing install directory: %w", err)
 	}
