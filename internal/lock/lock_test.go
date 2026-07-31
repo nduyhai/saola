@@ -144,6 +144,37 @@ func TestManifestDigestSensitiveToDependencyChanges(t *testing.T) {
 	}
 }
 
+func TestValidateOK(t *testing.T) {
+	m := specManifest(artifactSpec{"a", "host/x/a", "v1.0.0"})
+	digest, err := ManifestDigest(m)
+	if err != nil {
+		t.Fatalf("ManifestDigest: %v", err)
+	}
+	l := &Lock{Version: FormatVersion, ManifestDigest: digest}
+
+	if err := Validate(m, l); err != nil {
+		t.Errorf("Validate() error = %v, want nil", err)
+	}
+}
+
+func TestValidateRejectsUnsupportedVersion(t *testing.T) {
+	m := specManifest(artifactSpec{"a", "host/x/a", "v1.0.0"})
+	l := &Lock{Version: 999}
+
+	if err := Validate(m, l); err == nil {
+		t.Fatal("Validate() error = nil, want error for unsupported lock version")
+	}
+}
+
+func TestValidateRejectsStaleManifestDigest(t *testing.T) {
+	m := specManifest(artifactSpec{"a", "host/x/a", "v1.0.0"})
+	l := &Lock{Version: FormatVersion, ManifestDigest: "sha256:stale"}
+
+	if err := Validate(m, l); err == nil {
+		t.Fatal("Validate() error = nil, want error for a stale manifest digest")
+	}
+}
+
 func TestGenerateRecordsAllFields(t *testing.T) {
 	bundleA := buildTarGz(t, map[string]string{"a.txt": "a-content"})
 	bundleB := buildTarGz(t, map[string]string{"b.txt": "b-content"})
