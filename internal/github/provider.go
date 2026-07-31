@@ -259,9 +259,15 @@ func (p *Provider) getRelease(ctx context.Context, owner, repo, tag string) (*re
 }
 
 // resolveSourceURL decides which URL DownloadBundle/Provenance should use:
-// a release asset matching .tar.gz/.tgz if the tag has a release with one,
-// otherwise the codeload tag tarball.
-func (p *Provider) resolveSourceURL(ctx context.Context, owner, repo, tag string) (string, error) {
+// a release asset matching .tar.gz/.tgz if tag has a release with one,
+// otherwise the codeload tarball for digest — the resolved, immutable
+// commit SHA, not tag. Using the mutable tag here would mean a moved or
+// force-replaced tag could silently change what a "resolved" artifact
+// downloads, even though digest is documented as immutable. The GitHub
+// Releases API itself is keyed by the human-readable tag, so the release
+// lookup step still uses tag; only the codeload fallback URL uses digest.
+// codeload accepts a full commit SHA in the exact same URL shape as a tag.
+func (p *Provider) resolveSourceURL(ctx context.Context, owner, repo, tag, digest string) (string, error) {
 	release, err := p.getRelease(ctx, owner, repo, tag)
 	if err != nil {
 		return "", err
@@ -273,18 +279,19 @@ func (p *Provider) resolveSourceURL(ctx context.Context, owner, repo, tag string
 			}
 		}
 	}
-	return codeloadTarballURL(p.codeloadBase(), owner, repo, tag), nil
+	return codeloadTarballURL(p.codeloadBase(), owner, repo, digest), nil
 }
 
 // DownloadBundle downloads the artifact's bundle, preferring a matching
-// GitHub Release asset over the codeload tag tarball.
+// GitHub Release asset over the codeload tarball fetched by the resolved
+// immutable commit SHA.
 func (p *Provider) DownloadBundle(ctx context.Context, resolved provider.ResolvedVersion) (io.ReadCloser, error) {
 	owner, repo, err := splitPackage(resolved.Package)
 	if err != nil {
 		return nil, err
 	}
 
-	url, err := p.resolveSourceURL(ctx, owner, repo, resolved.Version)
+	url, err := p.resolveSourceURL(ctx, owner, repo, resolved.Version, resolved.Digest)
 	if err != nil {
 		return nil, fmt.Errorf("download %s@%s: %w", resolved.Package, resolved.Version, err)
 	}
@@ -309,7 +316,7 @@ func (p *Provider) Provenance(ctx context.Context, resolved provider.ResolvedVer
 		return provider.Provenance{}, err
 	}
 
-	url, err := p.resolveSourceURL(ctx, owner, repo, resolved.Version)
+	url, err := p.resolveSourceURL(ctx, owner, repo, resolved.Version, resolved.Digest)
 	if err != nil {
 		return provider.Provenance{}, fmt.Errorf("provenance %s@%s: %w", resolved.Package, resolved.Version, err)
 	}
