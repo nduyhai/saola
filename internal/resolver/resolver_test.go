@@ -161,6 +161,13 @@ func TestResolveVersionConflict(t *testing.T) {
 	if conflictErr.Version != "v1.0.0" || conflictErr.OtherVersion != "v2.0.0" {
 		t.Errorf("ConflictError versions = %q/%q, want v1.0.0/v2.0.0", conflictErr.Version, conflictErr.OtherVersion)
 	}
+
+	msg := conflictErr.Error()
+	for _, want := range []string{"host/x/d", "host/x/b", "v1.0.0", "host/x/c", "v2.0.0"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("ConflictError.Error() = %q, want it to mention %q", msg, want)
+		}
+	}
 }
 
 func TestResolveMultipleIndependentRoots(t *testing.T) {
