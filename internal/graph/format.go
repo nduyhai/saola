@@ -57,6 +57,29 @@ type jsonDependency struct {
 	Version string `json:"version"`
 }
 
+// FormatWhy renders a WhyResult as deterministic, human-readable text.
+func FormatWhy(r WhyResult) string {
+	var b strings.Builder
+	if r.DeclaredDirect {
+		fmt.Fprintf(&b, "%s@%s (%s) is declared directly as a top-level artifact.\n", r.Package, r.Version, r.Name)
+	}
+	if len(r.Paths) == 0 {
+		b.WriteString("No other artifact depends on it.\n")
+		return b.String()
+	}
+	fmt.Fprintf(&b, "Reached via %d dependency path(s):\n", len(r.Paths))
+	for _, path := range r.Paths {
+		for i, c := range path {
+			if i > 0 {
+				b.WriteString(" -> ")
+			}
+			fmt.Fprintf(&b, "%s@%s", c.Package, c.Version)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
 // MarshalJSON renders g as indented, deterministic JSON per the jsonGraph
 // schema documented above.
 func MarshalJSON(g *Graph) ([]byte, error) {

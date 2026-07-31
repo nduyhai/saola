@@ -86,6 +86,44 @@ func TestMarshalJSONIsDeterministicRegardlessOfDeclarationOrder(t *testing.T) {
 	}
 }
 
+func TestFormatWhy(t *testing.T) {
+	g, err := Build(buildOrdered([]int{0, 1, 2}))
+	if err != nil {
+		t.Fatalf("Build() error = %v, want nil", err)
+	}
+	result, err := g.Why("github.com/x/c")
+	if err != nil {
+		t.Fatalf("Why() error = %v, want nil", err)
+	}
+
+	text := FormatWhy(result)
+	if !bytesContains(text, "is declared directly") {
+		t.Errorf("FormatWhy() = %q, want it to mention declared directly", text)
+	}
+	if !bytesContains(text, "dependency path") {
+		t.Errorf("FormatWhy() = %q, want it to mention dependency path(s)", text)
+	}
+}
+
+func TestFormatWhyNoIncomingPaths(t *testing.T) {
+	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
+		artifact("solo", "github.com/x/solo", "v1.0.0"),
+	}}
+	g, err := Build(m)
+	if err != nil {
+		t.Fatalf("Build() error = %v, want nil", err)
+	}
+	result, err := g.Why("github.com/x/solo")
+	if err != nil {
+		t.Fatalf("Why() error = %v, want nil", err)
+	}
+
+	text := FormatWhy(result)
+	if !bytesContains(text, "No other artifact depends on it") {
+		t.Errorf("FormatWhy() = %q, want it to say nothing depends on it", text)
+	}
+}
+
 func TestMarshalJSONNeverUsesNullForEmptyDependencies(t *testing.T) {
 	g, err := Build(buildOrdered([]int{0, 1, 2}))
 	if err != nil {
