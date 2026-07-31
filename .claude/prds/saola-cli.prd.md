@@ -71,8 +71,8 @@ propagate that change to everyone else via `saola update`**.
 | # | Milestone | Outcome | Status | Plan |
 |---|---|---|---|---|
 | 1 | Manifest format defined | A developer can write a `saola.yaml` declaring artifacts with GitHub source + version | complete | [.claude/plans/saola-cli.plan.md](../plans/saola-cli.plan.md) |
-| 2 | `saola install` | A developer can run one command on a fresh clone and get every declared artifact locally | pending | — |
-| 3 | `saola update` | A developer can re-run one command to sync local artifacts to a changed manifest | pending | — |
+| 2 | `saola install` | A developer can run one command on a fresh clone and get every declared artifact locally | complete | [docs/testing/saola-cli-install-update.tdd.md](../../docs/testing/saola-cli-install-update.tdd.md) |
+| 3 | `saola update` | A developer can re-run one command to sync local artifacts to a changed manifest | complete | [docs/testing/saola-cli-install-update.tdd.md](../../docs/testing/saola-cli-install-update.tdd.md) |
 
 ## Open Questions
 - [ ] What exact fields does the manifest need (artifact name, GitHub repo, version, artifact
