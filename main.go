@@ -247,14 +247,18 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 	results := install.Install(context.Background(), m, install.Options{Fetcher: newFetcher(), BaseDir: installBaseDir})
 	printInstallResults(stdout, results)
 
-	removed, pruneErr := install.Prune(installBaseDir, m)
-	for _, name := range removed {
-		fmt.Fprintf(stdout, "  - %s removed\n", name)
-	}
-
 	if err := results.Err(); err != nil {
 		fmt.Fprintf(stderr, "update failed:\n%v\n", err)
 		return 1
+	}
+
+	// Prune only runs once every install has succeeded — pruning after a
+	// partial failure could remove an artifact whose replacement never
+	// actually landed, leaving the project with neither the old nor the
+	// new version.
+	removed, pruneErr := install.Prune(installBaseDir, m)
+	for _, name := range removed {
+		fmt.Fprintf(stdout, "  - %s removed\n", name)
 	}
 	if pruneErr != nil {
 		fmt.Fprintf(stderr, "update failed:\n%v\n", pruneErr)
