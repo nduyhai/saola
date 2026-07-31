@@ -152,6 +152,51 @@ func TestBuildRejectsUnknownDependency(t *testing.T) {
 	}
 }
 
+func TestBuildRejectsSelfCycle(t *testing.T) {
+	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
+		artifact("a", "github.com/x/a", "v1.0.0", dep("github.com/x/a", "v1.0.0")),
+	}}
+
+	_, err := Build(m)
+	if err == nil {
+		t.Fatal("Build() error = nil, want CycleError")
+	}
+	var cycleErr *CycleError
+	if !errors.As(err, &cycleErr) {
+		t.Fatalf("error = %v (%T), want *CycleError", err, err)
+	}
+}
+
+func TestBuildRejectsTwoNodeCycle(t *testing.T) {
+	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
+		artifact("a", "github.com/x/a", "v1.0.0", dep("github.com/x/b", "v1.0.0")),
+		artifact("b", "github.com/x/b", "v1.0.0", dep("github.com/x/a", "v1.0.0")),
+	}}
+
+	_, err := Build(m)
+	var cycleErr *CycleError
+	if !errors.As(err, &cycleErr) {
+		t.Fatalf("error = %v (%T), want *CycleError", err, err)
+	}
+}
+
+func TestBuildRejectsThreeNodeCycle(t *testing.T) {
+	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
+		artifact("a", "github.com/x/a", "v1.0.0", dep("github.com/x/b", "v1.0.0")),
+		artifact("b", "github.com/x/b", "v1.0.0", dep("github.com/x/c", "v1.0.0")),
+		artifact("c", "github.com/x/c", "v1.0.0", dep("github.com/x/a", "v1.0.0")),
+	}}
+
+	_, err := Build(m)
+	var cycleErr *CycleError
+	if !errors.As(err, &cycleErr) {
+		t.Fatalf("error = %v (%T), want *CycleError", err, err)
+	}
+	if len(cycleErr.Path) < 3 {
+		t.Errorf("cycleErr.Path = %+v, want at least 3 entries", cycleErr.Path)
+	}
+}
+
 func TestBuildNodesAreSortedByCoordinate(t *testing.T) {
 	m := &manifest.Manifest{Version: 2, Artifacts: []manifest.Artifact{
 		artifact("z-artifact", "github.com/x/zzz", "v1.0.0"),
