@@ -5,6 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/nduyhai/saola/internal/manifest"
@@ -156,5 +159,52 @@ func TestMarshalByteIdenticalAcrossRepeatedGeneration(t *testing.T) {
 				t.Error("Marshal() output is empty")
 			}
 		})
+	}
+}
+
+func TestGeneratePropagatesProvenanceError(t *testing.T) {
+	p := provider.NewMemoryProvider(nil) // no entries -> every lookup fails
+	resolved := []resolver.ResolvedArtifact{
+		{Coordinates: coord("host/x/missing", "v1.0.0"), Resolved: provider.ResolvedVersion{Package: "host/x/missing", Version: "v1.0.0"}},
+	}
+
+	_, err := Generate(context.Background(), resolved, p)
+	if err == nil {
+		t.Fatal("Generate() error = nil, want error when Provenance fails")
+	}
+	if !strings.Contains(err.Error(), "host/x/missing") {
+		t.Errorf("error = %q, want it to mention host/x/missing", err.Error())
+	}
+}
+
+// brokenDownloadProvider wraps a MemoryProvider but always fails
+// DownloadBundle, to exercise Generate's checksum-error path independently
+// of the provenance-error path (which fails earlier for a fully-missing
+// entry).
+type brokenDownloadProvider struct {
+	*provider.MemoryProvider
+}
+
+func (b *brokenDownloadProvider) DownloadBundle(context.Context, provider.ResolvedVersion) (io.ReadCloser, error) {
+	return nil, errors.New("simulated download failure")
+}
+
+func TestGeneratePropagatesChecksumError(t *testing.T) {
+	entries := map[provider.Coordinates]provider.MemoryEntry{
+		coord("host/x/a", "v1.0.0"): memEntry("host/x/a", "v1.0.0", "bundle-a"),
+	}
+	p := &brokenDownloadProvider{MemoryProvider: provider.NewMemoryProvider(entries)}
+
+	resolved, err := resolver.New(p).Resolve(context.Background(), []provider.Coordinates{coord("host/x/a", "v1.0.0")})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v, want nil", err)
+	}
+
+	_, err = Generate(context.Background(), resolved, p)
+	if err == nil {
+		t.Fatal("Generate() error = nil, want error when DownloadBundle fails")
+	}
+	if !strings.Contains(err.Error(), "host/x/a") {
+		t.Errorf("error = %q, want it to mention host/x/a", err.Error())
 	}
 }
