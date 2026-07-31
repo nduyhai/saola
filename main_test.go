@@ -68,6 +68,15 @@ func TestRunManifestValidateMissingPathArgDefaultsToSaolaYaml(t *testing.T) {
 	}
 }
 
+func TestRunManifestValidateTooManyArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"manifest", "validate", "a", "b"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
 func TestRunManifestValidateCatchesGraphConflict(t *testing.T) {
 	path := writeTempManifest(t, graphConflictManifestYAML)
 
@@ -226,6 +235,27 @@ func TestRunInstallMissingFile(t *testing.T) {
 	}
 }
 
+func TestRunInstallHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "--help"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	if !strings.Contains(stdout.String(), "saola install") {
+		t.Errorf("stdout = %q, want it to mention saola install", stdout.String())
+	}
+}
+
+func TestRunInstallTooManyArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"install", "a", "b"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
 func TestRunInstallDefaultsToSaolaYaml(t *testing.T) {
 	fetcher := &fakeFetcher{}
 	withFetcher(t, fetcher, t.TempDir())
@@ -292,6 +322,15 @@ func TestRunUpdateFailedInstallDoesNotPrune(t *testing.T) {
 	}
 	if _, err := os.Stat(staleDir); err != nil {
 		t.Errorf("skill-dead should NOT be pruned after a failed install, stat err = %v", err)
+	}
+}
+
+func TestRunUpdateTooManyArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"update", "a", "b"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
 	}
 }
 
@@ -393,6 +432,15 @@ func TestRunGraphUnknownFormat(t *testing.T) {
 	}
 }
 
+func TestRunGraphTooManyArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"graph", "a", "b"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
 func TestRunGraphMissingManifestDefaultsToSaolaYaml(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"graph"}, &stdout, &stderr)
@@ -452,6 +500,17 @@ func TestRunWhyUnknownPackage(t *testing.T) {
 
 	if code != 1 {
 		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunWhyTooManyArgs(t *testing.T) {
+	path := writeTempManifest(t, graphManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"why", "github.com/x/a", path, "extra"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
 	}
 }
 
