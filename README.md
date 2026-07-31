@@ -49,12 +49,25 @@ artifacts:
   walk transitive dependencies-of-dependencies (a dependency entry has no `dependencies` field of
   its own)
 
+## Installation
+
+```shell
+go install github.com/nduyhai/saola@latest
+```
+
+This builds the `saola` binary into `$(go env GOPATH)/bin` (make sure that directory is on your
+`PATH`). From a local clone, `go install .` does the same thing. Once installed, every command
+below is just `saola <command>` — no need to `go run .` or be inside this repository.
+
+If you'd rather not install anything globally, `go run . <command>` from within a clone works
+identically for any command in this doc; it's what this repo's own tests and CI use.
+
 ## Usage
 
 ```shell
-go run . manifest validate <path-to-saola.yaml>
-go run . install [path-to-saola.yaml]   # defaults to ./saola.yaml
-go run . update  [path-to-saola.yaml]   # defaults to ./saola.yaml
+saola manifest validate <path-to-saola.yaml>
+saola install [path-to-saola.yaml]   # defaults to ./saola.yaml
+saola update  [path-to-saola.yaml]   # defaults to ./saola.yaml
 ```
 
 - `manifest validate` — parses and validates a manifest, printing each declared artifact on
@@ -80,8 +93,8 @@ extra dependency beyond `gopkg.in/yaml.v3`).
 ## Dependency graph (`saola graph`, `saola why`)
 
 ```shell
-go run . graph [--format text|json] [path-to-saola.yaml]   # defaults to ./saola.yaml
-go run . why <package> [path-to-saola.yaml]                 # defaults to ./saola.yaml
+saola graph [--format text|json] [path-to-saola.yaml]   # defaults to ./saola.yaml
+saola why <package> [path-to-saola.yaml]                 # defaults to ./saola.yaml
 ```
 
 Both commands build a **canonical dependency graph** purely from what's already declared in the
