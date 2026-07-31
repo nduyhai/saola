@@ -1,14 +1,28 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 
+	"github.com/nduyhai/saola/internal/github"
+	"github.com/nduyhai/saola/internal/install"
 	"github.com/nduyhai/saola/internal/manifest"
 )
 
-const usage = "usage: saola manifest validate <path>"
+const usage = "usage: saola manifest validate <path>\n" +
+	"       saola install [path-to-saola.yaml]\n" +
+	"       saola update [path-to-saola.yaml]"
+
+// newFetcher constructs the install.Fetcher used by install/update. Tests
+// override this to inject a fake fetcher instead of making real HTTP calls.
+var newFetcher = func() install.Fetcher { return &github.HTTPFetcher{} }
+
+// installBaseDir overrides install.Options.BaseDir (empty means the
+// install package's ".claude" default). Tests override this to install
+// into a temp directory instead of the real working directory.
+var installBaseDir string
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -23,10 +37,41 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "manifest":
 		return runManifest(args[1:], stdout, stderr)
+	case "install":
+		return runInstall(args[1:], stdout, stderr)
+	case "update":
+		return runUpdate(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s\n", args[0], usage)
 		return 2
 	}
+}
+
+// loadManifest opens, parses, and validates the manifest at path.
+func loadManifest(path string) (*manifest.Manifest, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	m, err := manifest.Parse(f)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// manifestPath returns args[0] if present, otherwise the default
+// "saola.yaml" in the current directory.
+func manifestPath(args []string) string {
+	if len(args) > 0 {
+		return args[0]
+	}
+	return "saola.yaml"
 }
 
 func runManifest(args []string, stdout, stderr io.Writer) int {
@@ -40,22 +85,9 @@ func runManifest(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	path := args[0]
-	f, err := os.Open(path)
+	m, err := loadManifest(args[0])
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
-	}
-	defer f.Close()
-
-	m, err := manifest.Parse(f)
-	if err != nil {
-		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
-	}
-
-	if err := m.Validate(); err != nil {
-		fmt.Fprintf(stderr, "manifest is invalid:\n%v\n", err)
 		return 1
 	}
 
@@ -64,4 +96,57 @@ func runManifest(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  - %s (%s) %s@%s\n", a.Name, a.Type, a.Repo, a.Version)
 	}
 	return 0
+}
+
+func runInstall(args []string, stdout, stderr io.Writer) int {
+	m, err := loadManifest(manifestPath(args))
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	results := install.Install(context.Background(), m, install.Options{Fetcher: newFetcher(), BaseDir: installBaseDir})
+	printInstallResults(stdout, results)
+
+	if err := results.Err(); err != nil {
+		fmt.Fprintf(stderr, "install failed:\n%v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runUpdate(args []string, stdout, stderr io.Writer) int {
+	m, err := loadManifest(manifestPath(args))
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	results := install.Install(context.Background(), m, install.Options{Fetcher: newFetcher(), BaseDir: installBaseDir})
+	printInstallResults(stdout, results)
+
+	removed, pruneErr := install.Prune(installBaseDir, m)
+	for _, name := range removed {
+		fmt.Fprintf(stdout, "  - %s removed\n", name)
+	}
+
+	if err := results.Err(); err != nil {
+		fmt.Fprintf(stderr, "update failed:\n%v\n", err)
+		return 1
+	}
+	if pruneErr != nil {
+		fmt.Fprintf(stderr, "update failed:\n%v\n", pruneErr)
+		return 1
+	}
+	return 0
+}
+
+func printInstallResults(stdout io.Writer, results install.Results) {
+	for _, r := range results {
+		if r.Err != nil {
+			fmt.Fprintf(stdout, "  - %s FAILED: %v\n", r.Name, r.Err)
+			continue
+		}
+		fmt.Fprintf(stdout, "  - %s ok\n", r.Name)
+	}
 }
