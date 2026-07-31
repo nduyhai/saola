@@ -56,12 +56,29 @@ func TestRunManifestValidateMissingFile(t *testing.T) {
 	}
 }
 
-func TestRunManifestValidateMissingPathArg(t *testing.T) {
+func TestRunManifestValidateMissingPathArgDefaultsToSaolaYaml(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"manifest", "validate"}, &stdout, &stderr)
 
-	if code != 2 {
-		t.Fatalf("run() = %d, want 2", code)
+	// No ./saola.yaml exists in the test working directory, so this should
+	// hit the file-not-found path (exit 1), proving the default kicked in
+	// instead of a usage error (exit 2).
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+}
+
+func TestRunManifestValidateCatchesGraphConflict(t *testing.T) {
+	path := writeTempManifest(t, graphConflictManifestYAML)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"manifest", "validate", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "duplicate declaration") {
+		t.Errorf("stderr = %q, want it to mention duplicate declaration", stderr.String())
 	}
 }
 
