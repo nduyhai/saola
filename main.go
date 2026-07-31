@@ -93,7 +93,7 @@ func runManifest(args []string, stdout, stderr io.Writer) int {
 
 	fmt.Fprintf(stdout, "manifest is valid (%d artifacts):\n", len(m.Artifacts))
 	for _, a := range m.Artifacts {
-		fmt.Fprintf(stdout, "  - %s (%s) %s@%s\n", a.Name, a.Type, a.Repo, a.Version)
+		fmt.Fprintf(stdout, "  - %s (%s) %s@%s\n", a.Name, a.Type, a.Package, a.Version)
 	}
 	return 0
 }
