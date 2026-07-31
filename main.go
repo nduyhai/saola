@@ -11,13 +11,14 @@ import (
 	"github.com/nduyhai/saola/internal/graph"
 	"github.com/nduyhai/saola/internal/install"
 	"github.com/nduyhai/saola/internal/lock"
+	"github.com/nduyhai/saola/internal/lockinstall"
 	"github.com/nduyhai/saola/internal/manifest"
 	"github.com/nduyhai/saola/internal/provider"
 	"github.com/nduyhai/saola/internal/verify"
 )
 
 const usage = "usage: saola manifest validate <path>\n" +
-	"       saola install [path-to-saola.yaml]\n" +
+	"       saola install [--frozen] [path-to-saola.yaml]\n" +
 	"       saola update [path-to-saola.yaml]\n" +
 	"       saola graph [--format text|json] [path-to-saola.yaml]\n" +
 	"       saola why <package> [path-to-saola.yaml]\n" +
@@ -136,13 +137,96 @@ func runManifest(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// extractFrozenFlag scans args for "--frozen" and returns whether it was
+// present, plus the remaining positional args.
+func extractFrozenFlag(args []string) (frozen bool, rest []string) {
+	for _, a := range args {
+		if a == "--frozen" {
+			frozen = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return frozen, rest
+}
+
+// readLock opens and parses the saola.lock at path.
+func readLock(path string) (*lock.Lock, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return lock.Parse(f)
+}
+
+func printLockInstallResults(stdout io.Writer, results lockinstall.Results) {
+	for _, r := range results {
+		if r.Err != nil {
+			fmt.Fprintf(stdout, "  - %s FAILED: %v\n", r.Name, r.Err)
+			continue
+		}
+		fmt.Fprintf(stdout, "  - %s ok\n", r.Name)
+	}
+}
+
+// runInstall implements `saola install [--frozen] [path]`.
+//
+// --frozen requires an existing saola.lock whose manifest digest matches
+// the current manifest; it fetches every artifact by its resolved
+// immutable commit SHA, verifies archive and content digests, and never
+// modifies the lock file. It fails outright if the lock is missing or
+// stale.
+//
+// Without --frozen: if a valid, matching saola.lock exists, install uses
+// it (the same lock-driven, digest-verified path as --frozen). If the
+// lock is missing or stale, install falls back to today's tag-based
+// fetch, printing an actionable recommendation to run `saola lock` — it
+// never silently rewrites the lock itself.
 func runInstall(args []string, stdout, stderr io.Writer) int {
-	m, err := loadManifest(manifestPath(args))
+	frozen, rest := extractFrozenFlag(args)
+
+	path := manifestPath(rest)
+	m, err := loadManifest(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
 
+	lockPath := defaultLockPath(path)
+	l, lockErr := readLock(lockPath)
+
+	if frozen {
+		if lockErr != nil {
+			fmt.Fprintf(stderr, "error: --frozen requires an existing saola.lock at %s: %v\n", lockPath, lockErr)
+			return 1
+		}
+		if err := lock.Validate(m, l); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		results := lockinstall.Install(context.Background(), m, l, lockinstall.Options{Provider: newProvider(), BaseDir: installBaseDir})
+		printLockInstallResults(stdout, results)
+		if err := results.Err(); err != nil {
+			fmt.Fprintf(stderr, "install failed:\n%v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	if lockErr == nil {
+		if err := lock.Validate(m, l); err == nil {
+			results := lockinstall.Install(context.Background(), m, l, lockinstall.Options{Provider: newProvider(), BaseDir: installBaseDir})
+			printLockInstallResults(stdout, results)
+			if err := results.Err(); err != nil {
+				fmt.Fprintf(stderr, "install failed:\n%v\n", err)
+				return 1
+			}
+			return 0
+		}
+	}
+
+	fmt.Fprintln(stdout, "note: no valid saola.lock found; installing by tag. Run 'saola lock' to pin exact, verifiable content.")
 	results := install.Install(context.Background(), m, install.Options{Fetcher: newFetcher(), BaseDir: installBaseDir})
 	printInstallResults(stdout, results)
 
