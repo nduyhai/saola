@@ -37,11 +37,29 @@ artifacts:
 
 ```shell
 go run . manifest validate <path-to-saola.yaml>
+go run . install [path-to-saola.yaml]   # defaults to ./saola.yaml
+go run . update  [path-to-saola.yaml]   # defaults to ./saola.yaml
 ```
 
-Parses and validates a manifest, printing each declared artifact on success (exit `0`), or the
-full list of validation errors on failure (exit `1`). Fetching/installing artifacts
-(`saola install` / `saola update`) is not implemented yet — see the PRD's delivery milestones.
+- `manifest validate` — parses and validates a manifest, printing each declared artifact on
+  success (exit `0`), or the full list of validation errors on failure (exit `1`).
+- `install` — fetches every declared artifact's GitHub tag and extracts it into
+  `.claude/<type>s/<name>/` (e.g. `.claude/skills/skill-go/`). One artifact failing to fetch
+  doesn't stop the others; the command exits `1` if any artifact failed, printing every
+  per-artifact outcome.
+- `update` — does everything `install` does, and additionally removes any locally-installed
+  artifact directory that is no longer declared in the manifest.
+
+**Overwrite semantics**: `.claude/skills/`, `.claude/policies/`, and `.claude/rules/` are
+saola-managed directories, the same mental model as `node_modules/` or `vendor/`. Re-running
+`install`/`update` always replaces an artifact's directory contents with a fresh extraction of
+the pinned tag — any manual edits made inside one of these directories will be lost. They are
+also listed in `.gitignore`, since they're reproducible outputs of the manifest, not authored
+content.
+
+**Limitations**: only public GitHub repositories are supported — there is no authentication for
+private repos yet. Fetching uses `codeload.github.com` directly (no `git`/`gh` shell-out, no
+extra dependency beyond `gopkg.in/yaml.v3`).
 
 ## Development
 

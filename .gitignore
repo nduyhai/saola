@@ -23,3 +23,9 @@ go.work.sum
 
 # env file
 .env
+
+# Artifacts fetched by `saola install`/`saola update` — regenerated from
+# saola.yaml, not authored, so they shouldn't be committed.
+.claude/skills/
+.claude/policies/
+.claude/rules/
