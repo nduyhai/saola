@@ -3,6 +3,7 @@ package verify
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nduyhai/saola/internal/install"
@@ -75,7 +76,7 @@ func validLockFor(t *testing.T, m *manifest.Manifest, baseDir string, files map[
 // varying only the last character so different callers can build distinct
 // (but still valid-format) digests.
 func fortyZeroesPlus(lastChar string) string {
-	return "00000000000000000000000000000000000000000000000000000000000" + lastChar
+	return strings.Repeat("0", 63) + lastChar
 }
 
 func TestVerifyOK(t *testing.T) {
