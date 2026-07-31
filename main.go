@@ -5,22 +5,39 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/nduyhai/saola/internal/github"
 	"github.com/nduyhai/saola/internal/graph"
 	"github.com/nduyhai/saola/internal/install"
+	"github.com/nduyhai/saola/internal/lock"
 	"github.com/nduyhai/saola/internal/manifest"
+	"github.com/nduyhai/saola/internal/provider"
 )
 
 const usage = "usage: saola manifest validate <path>\n" +
 	"       saola install [path-to-saola.yaml]\n" +
 	"       saola update [path-to-saola.yaml]\n" +
 	"       saola graph [--format text|json] [path-to-saola.yaml]\n" +
-	"       saola why <package> [path-to-saola.yaml]"
+	"       saola why <package> [path-to-saola.yaml]\n" +
+	"       saola lock [path-to-saola.yaml]"
+
+const lockUsage = "usage: saola lock [path-to-saola.yaml]\n" +
+	"\n" +
+	"Resolves every artifact declared in the manifest to an immutable commit\n" +
+	"SHA, downloads and digests its bundle, and writes a deterministic\n" +
+	"saola.lock next to the manifest (<manifest-dir>/saola.lock). Never\n" +
+	"installs or modifies any local artifact directory. On any failure, an\n" +
+	"existing saola.lock is left completely untouched."
 
 // newFetcher constructs the install.Fetcher used by install/update. Tests
 // override this to inject a fake fetcher instead of making real HTTP calls.
 var newFetcher = func() install.Fetcher { return &github.HTTPFetcher{} }
+
+// newProvider constructs the provider.ArtifactProvider used by lock. Tests
+// override this to inject a fake provider instead of making real HTTP
+// calls.
+var newProvider = func() provider.ArtifactProvider { return &github.Provider{} }
 
 // installBaseDir overrides install.Options.BaseDir (empty means the
 // install package's ".claude" default). Tests override this to install
@@ -48,6 +65,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runGraph(args[1:], stdout, stderr)
 	case "why":
 		return runWhy(args[1:], stdout, stderr)
+	case "lock":
+		return runLock(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s\n", args[0], usage)
 		return 2
@@ -245,4 +264,100 @@ func runWhy(args []string, stdout, stderr io.Writer) int {
 
 	fmt.Fprint(stdout, graph.FormatWhy(result))
 	return 0
+}
+
+// runLock implements `saola lock [path]`. It parses and validates the
+// manifest, builds and validates the canonical dependency graph, resolves
+// every artifact to an immutable commit SHA, downloads and digests each
+// bundle, and writes a deterministic saola.lock next to the manifest. It
+// never fetches or installs artifact content beyond what's needed to
+// compute digests, and never modifies an existing saola.lock unless the
+// entire run succeeds.
+func runLock(args []string, stdout, stderr io.Writer) int {
+	for _, a := range args {
+		if a == "--help" {
+			fmt.Fprintln(stdout, lockUsage)
+			return 0
+		}
+	}
+	if len(args) > 1 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+
+	path := manifestPath(args)
+	m, err := loadManifest(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	g, err := graph.Build(m)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	p := newProvider()
+	ctx := context.Background()
+	resolved, err := lock.ResolveGraph(ctx, m, g, p)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	l, err := lock.Generate(ctx, m, resolved, p)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	data, err := l.Marshal()
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	lockPath := defaultLockPath(path)
+	if err := writeLockAtomic(lockPath, data); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	fmt.Fprintf(stdout, "wrote %s (%d artifacts)\n", lockPath, len(l.Artifacts))
+	return 0
+}
+
+// defaultLockPath returns the saola.lock path for a given manifest path:
+// always <manifest-dir>/saola.lock, regardless of the manifest's own
+// filename.
+func defaultLockPath(manifestPath string) string {
+	return filepath.Join(filepath.Dir(manifestPath), "saola.lock")
+}
+
+// writeLockAtomic writes data to path via a temp file in the same
+// directory, renamed into place only on success — so a failure anywhere
+// before this point (resolution, digesting, marshaling) never touches an
+// existing lock file at path, and a failure during the write itself never
+// leaves a partial file at path.
+func writeLockAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "saola-lock-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp lock file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath) // no-op once the rename below succeeds
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write temp lock file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("write temp lock file: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("place lock file: %w", err)
+	}
+	return nil
 }
