@@ -323,3 +323,71 @@ func TestRunContinuesPastFailureAndReportsError(t *testing.T) {
 		t.Errorf("failedArtifact = %+v, want a failed entry for skill-broken", failedArtifact)
 	}
 }
+
+func TestRunMissingManifestFile(t *testing.T) {
+	dir := t.TempDir()
+	_, err := Run(context.Background(), RunOptions{
+		ManifestPath: filepath.Join(dir, "does-not-exist.yaml"),
+		LockPath:     filepath.Join(dir, "saola.lock"),
+		Provider:     provider.NewMemoryProvider(nil),
+		Cache:        &cache.Cache{Root: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("Run() error = nil, want error for a missing manifest file")
+	}
+}
+
+func TestRunInvalidManifest(t *testing.T) {
+	dir := t.TempDir()
+	manifestPath := filepath.Join(dir, "saola.yaml")
+	// version 1 is no longer a supported schema version.
+	writeFile(t, manifestPath, "version: 1\nartifacts: []\n")
+
+	_, err := Run(context.Background(), RunOptions{
+		ManifestPath: manifestPath,
+		LockPath:     filepath.Join(dir, "saola.lock"),
+		Provider:     provider.NewMemoryProvider(nil),
+		Cache:        &cache.Cache{Root: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("Run() error = nil, want error for an invalid manifest")
+	}
+}
+
+func TestRunMalformedExistingLock(t *testing.T) {
+	dir := t.TempDir()
+	manifestPath := filepath.Join(dir, "saola.yaml")
+	lockPath := filepath.Join(dir, "saola.lock")
+	writeFile(t, manifestPath, singleArtifactManifest)
+	writeFile(t, lockPath, "artifacts: [this is not: valid: yaml")
+
+	_, err := Run(context.Background(), RunOptions{
+		ManifestPath: manifestPath,
+		LockPath:     lockPath,
+		Provider:     provider.NewMemoryProvider(nil),
+		Cache:        &cache.Cache{Root: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("Run() error = nil, want error for a malformed existing lock file")
+	}
+}
+
+func TestRunResolveFailurePropagates(t *testing.T) {
+	dir := t.TempDir()
+	manifestPath := filepath.Join(dir, "saola.yaml")
+	writeFile(t, manifestPath, singleArtifactManifest)
+
+	// No matching entry configured in the fake provider, so resolution
+	// itself fails before any lock can be produced.
+	p := provider.NewMemoryProvider(nil)
+
+	_, err := Run(context.Background(), RunOptions{
+		ManifestPath: manifestPath,
+		LockPath:     filepath.Join(dir, "saola.lock"),
+		Provider:     p,
+		Cache:        &cache.Cache{Root: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("Run() error = nil, want error when resolution fails")
+	}
+}
