@@ -70,7 +70,7 @@ propagate that change to everyone else via `saola update`**.
 
 | # | Milestone | Outcome | Status | Plan |
 |---|---|---|---|---|
-| 1 | Manifest format defined | A developer can write a `saola.yaml` declaring artifacts with GitHub source + version | pending | — |
+| 1 | Manifest format defined | A developer can write a `saola.yaml` declaring artifacts with GitHub source + version | complete | [.claude/plans/saola-cli.plan.md](../plans/saola-cli.plan.md) |
 | 2 | `saola install` | A developer can run one command on a fresh clone and get every declared artifact locally | pending | — |
 | 3 | `saola update` | A developer can re-run one command to sync local artifacts to a changed manifest | pending | — |
 
